@@ -22,6 +22,12 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   cobre à borda (0,2), folga entre pads SMD (0,15), pad a trilha (0,1) e furo a cobre interno
   (regra nova em multicamada: via 0,2, PTH 0,3). Um projeto que passava pode reprovar e vice-versa.
 - `validate`: serigrafia de footprint de biblioteca e texto de serigrafia pequeno viram aviso (P3).
+- **O CPL muda:** `jlcpcb_export_cpl` grava em `Mid X`/`Mid Y` o centro dos pads soldados, não
+  a origem do footprint (pino-guia sem anel e via térmica não contam; com pad `custom` fica a
+  origem, com `warning`). Os 50 maiores ajustes saem em `position_adjusted` e a contagem em
+  `position_adjusted_total`. Confira a prévia da montagem antes de pedir.
+- A referência de footprint em `.kicad_pcb` do KiCad 6/7 (`fp_text`) e com `{slash}` é lida,
+  também no `validate`.
 
 ### Corrigido
 

@@ -207,7 +207,7 @@ do stderr dele.
 | `jlcpcb_export_fab_package` | Gerber + Excellon zipados no layout de upload da JLC, em origem absoluta. Pode rodar de novo no mesmo diretório; o zip anterior só é trocado se a execução terminar bem. |
 | `jlcpcb_export_bom` | BOM de SMT assembly, colunas `Designator,Footprint,Quantity,Value,LCSC Part #`. Só agrupa componentes com o mesmo Value, Footprint e LCSC, então códigos diferentes nunca se juntam. Itens com o mesmo Value e Footprint **sem** LCSC compartilham uma linha, separada dos que têm código; `missing_lcsc` conta linhas, não componentes. |
 | `jlcpcb_check_bom` | Lê o CSV do `jlcpcb_export_bom` e devolve, por código LCSC, estoque, preço na faixa da quantidade pedida (`boards`) e tipo (Basic, Preferred, Extended). Ver [Consulta de peças](#consulta-de-peças). |
-| `jlcpcb_export_cpl` | CPL com correção de rotação por encapsulamento, em origem absoluta. Ver [`docs/rotacoes-cpl.md`](docs/rotacoes-cpl.md). |
+| `jlcpcb_export_cpl` | CPL com `Mid X`/`Mid Y` no centro dos pads soldados (com pad `custom`, a origem, com `warning`) e correção de rotação por encapsulamento, em origem absoluta; `position_adjusted` lista os 50 maiores ajustes. Ver [`docs/rotacoes-cpl.md`](docs/rotacoes-cpl.md). |
 | `jlcpcb_fetch_rotations` | Baixa a tabela de correção de rotação (GPL-3.0, não embarcada, fixa num commit) para o cache local. |
 
 Gerber, drill e CPL do pacote usam a **mesma origem, a absoluta** (a aux origin

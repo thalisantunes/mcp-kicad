@@ -20,6 +20,11 @@ def _unescape(match: re.Match[str]) -> str:
     return _ESCAPES.get(match[1], match[1])
 
 
+def unslash(name: str) -> str:
+    """O KiCad grava como `{slash}` a "/" escrita num nome (rótulo, referência)."""
+    return name.replace("{slash}", "/")
+
+
 def parse(text: str) -> list[Any]:
     """Lê uma s-expression única em listas de strings aninhadas."""
     root: list[Any] = []

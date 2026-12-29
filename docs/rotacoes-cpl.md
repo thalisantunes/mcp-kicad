@@ -105,45 +105,67 @@ abaixo da origem da página (C503: `Mid X=84.61, Mid Y=-74.47`).
 | D401/D402 | DFN2510A-10... | top | 180 | nenhuma (`^DFN-` não casa) | 180 |
 | D403 | DFN2510A-10... | **bottom** | 0 | nenhuma | 180 (só flip de bottom) |
 
-## Limitação conhecida — não corrigida de propósito
+## Posição: centro dos pads soldados
 
-O `kicad-cli` usa a **origem do footprint** (o ponto de referência do
-footprint no editor) como posição gravada no CPL. Já o
-`kicad-jlcpcb-tools` calcula o **centro da bounding box dos pads**. Para a
-maioria dos footprints simétricos os dois coincidem, mas para footprints
-onde a origem foi deslocada do centro do corpo (comum em conectores e
-footprints customizados), os valores de `Mid X`/`Mid Y` divergem entre as
-duas ferramentas.
+O `kicad-cli` entrega a **origem do footprint**, que em conectores, barras de
+pinos e footprints customizados pode ficar longe do corpo. `export_cpl` grava em
+`Mid X`/`Mid Y` o **centro da caixa formada pelos centros dos pads soldados**
+(caixa medida nos eixos do footprint e depois girada com ele, então o ponto no
+corpo não muda com a rotação):
 
-Corrigir isso exigiria parsear o `.kicad_pcb` para achar a geometria dos
-pads — o que quebraria o [ADR 0001](adr/0001-ipc-api-mais-kicad-cli.md)
-(tudo aqui é arquivo → `kicad-cli`, nunca parsing manual do board). Por
-isso: não corrigido, só documentado. Confira manualmente footprints
-assimétricos antes de mandar o CPL para montagem.
+- pad soldado = tem camada de cobre (`*.Cu`). Ficam fora:
+  - `np_thru_hole` e abertura só de pasta;
+  - `thru_hole` sem anel (`size` menor ou igual ao `drill` nos dois eixos), como
+    pino-guia plástico;
+  - `thru_hole` sem nenhuma camada `*.Mask` (coberto pela máscara), como via
+    térmica do footprint. Pad SMD sem máscara continua contando;
+- footprint sem pad soldado mantém a origem, sem aviso;
+- footprint com pad `custom` soldado mantém a origem e vem um `warning` com os
+  designators: o `at` desse pad é a âncora, não o centro do cobre. Confira esses
+  na prévia;
+- o footprint é achado por referência **e** origem (tolerância de 0,01 mm), para
+  referência repetida não confundir; se não for achado, a posição do `kicad-cli`
+  fica e o retorno vem com `warning`;
+- diferença abaixo de 0,01 mm não conta; os 50 maiores saem em
+  `position_adjusted` (`mid_original`, `mid_corrigido`, `deslocamento_mm`), do
+  maior para o menor, e `position_adjusted_total` conta todos;
+- o `Mid Y` continua com o sinal do Gerber.
+
+A geometria vem do `.kicad_pcb`, lido só para leitura (sem SWIG) pelo mesmo
+leitor que o `validate` usa (`src/mcp_kicad/board.py`).
+
+**Fontes.** A JLCPCB só diz "The X/Y coordinate of the component centroid"
+([Pick & Place File](https://jlcpcb.com/help/article/pick-place-file-for-pcb-assembly),
+lida em 29/12/2026), sem definir centro de quê. A
+[PR 876 do `kicad-jlcpcb-tools`](https://github.com/Bouni/kicad-jlcpcb-tools/pull/876)
+mediu a biblioteca da fábrica: "99.9% have their origin within 0.05 mm of the
+center of the box spanned by their pad centers" (85.215 encapsulamentos). É
+evidência de terceiros, não regra publicada.
+
+Não há medida nossa que prove a regra: por isso a prévia da montagem continua
+sendo a conferência final.
+
+**Limite conhecido.** Via térmica aberta na máscara conta como pad. Em 15
+footprints Molex da biblioteca do KiCad (Mini-Fit Sr e Sabre), a variante com
+vias térmicas sai de 0,13 a 1,05 mm fora do ponto da variante sem elas.
+
+Confira a prévia da montagem no site antes de pedir.
 
 ### Offset da tabela: lido, mas nunca aplicado
 
-Um punhado de linhas do CSV de origem tem offset X/Y além da rotação, por
-exemplo:
-
-```
-"^USB_C_Receptacle_XKB_U262-16XN-4BVC11",0,1.44,0
-"^PinHeader_2x05_P1\.27mm_Vertical",90,2.54,0.635
-```
+Algumas entradas do CSV de origem trazem, além da rotação, um offset X/Y.
 
 `rotations.Correction` carrega `offset_x`/`offset_y` e `load_table()` os lê
 normalmente, mas **`export_cpl` nunca os aplica em `Mid X`/`Mid Y`** — é
-decisão deliberada, pela mesma raiz da limitação acima: o
-`kicad-jlcpcb-tools` calibrou esses offsets sobre o centro da bounding box
-dos pads, e este módulo grava a posição na convenção de origem do
-footprint que o `kicad-cli` entrega. Não há confirmação de que os dois
-valores usam a mesma convenção — deslocar um componente 1.44 mm com base
-em palpite é pior do que não deslocar.
+decisão deliberada: a posição gravada já é o centro dos pads, e somar o offset
+poderia contar o mesmo deslocamento duas vezes. Não há confirmação da convenção
+com que esses offsets foram calibrados, e deslocar um componente com base em
+palpite é pior do que não deslocar.
 
 Quando um footprint casa com uma entrada da tabela que tem offset
 diferente de zero, `export_cpl` ainda aplica a correção de **rotação**
 normalmente, mas marca a entrada correspondente em `corrections_applied`
 com `offset_pendente: {offset_x, offset_y}` e o retorno vem com `warning`
 nomeando os designators afetados — para deixar explícito que, para eles, só
-a rotação foi corrigida e a posição precisa de conferência manual antes da
-montagem.
+a rotação foi corrigida e a posição (o centro dos pads) precisa de conferência
+manual antes da montagem.

@@ -53,6 +53,18 @@ Nenhum código toca SWIG `pcbnew`.
 arquivo**, vai por `kicad_cli`. Se a operação **precisa do estado da sessão
 aberta**, vai por `ipc`. Nada de expor a mesma capacidade nos dois caminhos.
 
+### Exceção: leitura direta do `.kicad_pcb` (29/12/2026)
+
+`board.py` lê o `.kicad_pcb` para o `validate` e para o `Mid X`/`Mid Y` do CPL.
+
+- **O que foi revertido:** a regra de que arquivo só se lê pelo `kicad-cli`, e a
+  decisão de deixar o CPL na origem do footprint para não violá-la.
+- **Motivo:** o `kicad-cli` exporta os pads em IPC-D-356, mas, num arquivo gerado
+  pelo KiCad 10, a referência sai cortada em 6 caracteres, não há o ângulo do
+  footprint (só o do pad) nem o formato do pad (um `custom` não se distingue).
+- **Risco:** o formato do `.kicad_pcb` muda entre versões do KiCad.
+- **Limite:** só leitura; nada grava no arquivo por esse caminho.
+
 ## Alternativas descartadas
 
 - **Forkar `lamaalrajih/kicad-mcp`** (MIT, ~495 ★) — atalho grande, mas herda
