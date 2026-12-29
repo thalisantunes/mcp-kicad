@@ -106,3 +106,27 @@ class OutputOutsideProject(McpKicadError):
     """Saída do `validate` fora do diretório do projeto (ou via link simbólico plantado)."""
 
     code = "MK-VAL-004"
+
+
+class ExternalToolNotFound(McpKicadError):
+    """Programa externo opcional (KiTherm, padne, boardkit) ausente ou inexecutável."""
+
+    code = "MK-EXT-001"
+
+
+class ExternalToolFailed(McpKicadError):
+    """Programa externo falhou, estourou o tempo ou devolveu saída fora do formato."""
+
+    code = "MK-EXT-002"
+
+
+class InvalidPowerFile(McpKicadError):
+    """Arquivo de potências da simulação térmica malformado."""
+
+    code = "MK-EXT-003"
+
+
+class CodeExecutionNotAllowed(McpKicadError):
+    """A operação executaria código Python do usuário sem consentimento explícito."""
+
+    code = "MK-EXT-004"

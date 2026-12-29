@@ -17,7 +17,7 @@ Duas camadas de transporte, por decisão de arquitetura ([ADR 0001](docs/adr/000
 
 Nada de bindings SWIG do `pcbnew`: elas são **removidas no KiCad 11**.
 
-**Status:** 17 tools (a 17ª é `validate`). As de arquivo (DRC, ERC, export), os perfis JLCPCB e o
+**Status:** 21 tools (inclui `validate` e 4 que dependem de [programas externos](#programas-externos-opcionais)). As de arquivo (DRC, ERC, export), os perfis JLCPCB e o
 BOM/CPL com correção de rotação estão implementados e **verificados contra o
 KiCad 10.0.5**, nos testes de integração que rodam nos demos `cm5_minima` e
 `complex_hierarchy`. A camada IPC tem só `board_summary` e ainda não foi
@@ -166,6 +166,9 @@ socket que foi tentado.
 | `MCP_KICAD_CLI` | Caminho do `kicad-cli` (com espaço, sem precisar de aspas) ou um comando completo, como o do Flatpak. Vence o PATH. | PATH, depois `/Applications/KiCad/KiCad.app/...`, `~/Applications/KiCad/KiCad.app/...`, `C:\Program Files\KiCad\10.0\bin\kicad-cli.exe` e Flatpak |
 | `KICAD_API_SOCKET` | Socket da IPC, por exemplo `ipc:///tmp/kicad/api-1234.sock`. O prefixo `ipc://` é acrescentado se faltar. | o socket padrão do kipy: `ipc:///tmp/kicad/api.sock` no macOS e no Linux (Windows e Flatpak usam outro) |
 | `KICAD_API_TOKEN` | Token da sessão da IPC. O KiCad injeta em plugins que ele mesmo lança; fora disso quase nunca é preciso. | vazio |
+| `MCP_KICAD_KITHERM` | Caminho ou comando do KiTherm (ex.: `/caminho/venv/bin/python -m kitherm`). | `kitherm` no PATH |
+| `MCP_KICAD_PADNE` | Caminho ou comando do padne. | `padne` no PATH |
+| `MCP_KICAD_BOARDKIT` | Caminho ou comando do boardkit. | `boardkit` no PATH |
 | `XDG_CACHE_HOME` | Base do cache da tabela de rotação do CPL, em `$XDG_CACHE_HOME/mcp-kicad/`. | `~/.cache` |
 
 ## Tools
@@ -209,6 +212,29 @@ do stderr dele.
 Gerber, drill e CPL do pacote usam a **mesma origem, a absoluta** (a aux origin
 do board é ignorada de propósito), para que as posições do CPL caiam sobre os
 Gerbers. Detalhes em [`docs/rotacoes-cpl.md`](docs/rotacoes-cpl.md).
+
+### Programas externos (opcionais)
+
+Nenhum vem com este repositório: cada um é instalado pelo usuário e chamado só como
+programa (subprocess). **KiTherm e padne são GPL-3.0**; nada deles é copiado nem
+importado aqui, e a licença deles vale para a instalação deles. Sem o programa, a
+tool responde `MK-EXT-001` dizendo o que falta.
+
+| Tool | Programa | O que faz |
+|---|---|---|
+| `pcb_thermal_sim` | [KiTherm](https://github.com/samerps/KiTherm) | Temperatura máxima e em qual peça, a partir de `minha_placa.kicad_pcb` e um JSON de potências. Usa as condições de contorno padrão do KiTherm e, por rodar numa cópia, estima o tamanho das peças com modelo 3D relativo ao projeto. |
+| `pcb_voltage_drop` | [padne](https://github.com/atx/padne) | Queda de tensão no cobre, por camada (o padne não exporta nomes de rede). |
+| `pcb_export_web3d` | boardkit (não público) | `boardkit web3d`: visualizador 3D para navegador. |
+| `sch_draw_from_json` | boardkit (não público) | `boardkit desenhar` e `boardkit conferir-desenho` a partir de blocos JSON. |
+
+O boardkit é uma ferramenta à parte, **não distribuída publicamente**: as duas tools
+dele só funcionam para quem já a tem.
+
+> **`sch_draw_from_json` executa código.** Os arquivos de posição em `layout_dir` são
+> `.py` e **SÃO EXECUTADOS** com as permissões do seu usuário. Só use pastas em que você
+> confia. A tool exige `layout_dir` e `allow_code_execution: true`.
+
+Se `MCP_KICAD_CLI` apontar para um arquivo, ele chega ao boardkit pela variável `KICAD_CLI`.
 
 ### Validação por estágios
 | Tool | O que faz |

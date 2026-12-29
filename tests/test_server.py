@@ -18,7 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_kicad import server
 from mcp_kicad.errors import InvalidPath
 
-EXPECTED_TOOL_COUNT = 17
+EXPECTED_TOOL_COUNT = 21
 
 
 def test_guard_turns_project_errors_into_tool_error() -> None:
@@ -71,6 +71,12 @@ async def test_stdio_lists_all_tools(server_params) -> None:
     assert len(names) == EXPECTED_TOOL_COUNT
     assert len(set(names)) == len(names)
     assert "pcb_export_step" in names
+    assert {
+        "pcb_thermal_sim",
+        "pcb_voltage_drop",
+        "pcb_export_web3d",
+        "sch_draw_from_json",
+    } <= set(names)
 
 
 async def test_stdio_project_errors_arrive_with_is_error_and_mk_code(server_params) -> None:

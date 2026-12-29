@@ -11,7 +11,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import __version__, ipc, kicad_cli
+from . import __version__, external, ipc, kicad_cli
 from .errors import InternalError, McpKicadError
 from .fab import jlcpcb, rotations
 from .validate import run_validate
@@ -214,6 +214,83 @@ def jlcpcb_fetch_rotations(force: bool = False) -> dict[str, Any]:
     Rode antes de jlcpcb_export_cpl para que a correção seja aplicada.
     """
     return _guard(lambda: {"path": str(rotations.fetch_table(force=force))})
+
+
+# --- Programas externos opcionais ------------------------------------------
+
+
+@mcp.tool()
+def pcb_thermal_sim(
+    pcb_path: str, power_path: str, outdir: str | None = None
+) -> dict[str, Any]:
+    """Simula o calor da placa com o KiTherm (programa externo, instalado à parte).
+
+    `power_path` é um JSON `{"U1": 1.0}` (watts por referência) ou `{"U1": {"W": 1.0}}`,
+    uma referência por chave (sem curinga, vírgula ou faixa). Trabalha numa cópia da
+    placa. Com `outdir`, a pasta de trabalho fica numa subpasta nova dele; sem, é
+    apagada e `report_path`/`project_path` vêm nulos.
+
+    Retorno: `max_temperature_C`, `hottest_ref`, `sources` (mais quente primeiro),
+    `reference_temperature_C`, `power_in_W`, `heat_out_W`, `notes`, `report_path`,
+    `project_path` e `warning` (contorno padrão do KiTherm; tamanhos estimados).
+    """
+    return _guard(external.thermal_sim, pcb_path, power_path, outdir)
+
+
+@mcp.tool()
+def pcb_voltage_drop(
+    project_path: str, outdir: str | None = None, directives_path: str | None = None
+) -> dict[str, Any]:
+    """Queda de tensão no cobre com o padne (programa externo, instalado à parte).
+
+    `project_path` é o .kicad_pro. Fontes e cargas vêm das diretivas `!padne` do
+    esquemático ou de um arquivo (`directives_path`).
+
+    Retorno: `layers` (por CAMADA de cobre, não por rede: o padne não exporta nomes de
+    rede; `pieces` são até 200 pedaços de cobre, maior queda primeiro, com `min_V`,
+    `max_V`, `drop_mV`; `piece_count` é o total), `max_drop_mV`, `worst_layer`,
+    `solution_path` e `vtu_dir` (nulos sem `outdir`: os arquivos são apagados).
+    """
+    return _guard(external.voltage_drop, project_path, outdir, directives_path)
+
+
+@mcp.tool()
+def pcb_export_web3d(pcb_path: str, outdir: str) -> dict[str, Any]:
+    """Gera o visualizador 3D da placa para navegador (`boardkit web3d`).
+
+    O boardkit é uma ferramenta à parte, não distribuída publicamente.
+
+    Retorno: `outdir`, `files` (até 200 criados por esta execução), `file_count` e o fim
+    da saída do boardkit.
+    """
+    return _guard(external.export_web3d, pcb_path, outdir)
+
+
+@mcp.tool()
+def sch_draw_from_json(
+    blocks_dir: str,
+    layout_dir: str,
+    allow_code_execution: bool,
+    blocks: list[str] | None = None,
+    outdir: str | None = None,
+) -> dict[str, Any]:
+    """Desenha o esquemático a partir de blocos JSON e confere o desenho (boardkit).
+
+    ATENÇÃO: os arquivos de posição em `layout_dir` são .py e SÃO EXECUTADOS, com as
+    permissões do seu usuário. Só use pastas em que você confia, e só passe
+    `allow_code_execution=true` com o consentimento de quem pediu.
+
+    Roda `boardkit desenhar` e depois `boardkit conferir-desenho` (o boardkit é uma
+    ferramenta à parte, não distribuída publicamente). `blocks` são nomes sem `.json`
+    (padrão: todos). Sem `outdir`, as folhas vão para `esquematico/` ao lado da pasta
+    de blocos, sobrescrevendo as de mesmo nome.
+
+    Retorno: `ok` (conferência aprovada), `schematics`, `draw_output`, `check_output`.
+    Falha ao desenhar é erro.
+    """
+    return _guard(
+        external.draw_schematic, blocks_dir, layout_dir, allow_code_execution, blocks, outdir
+    )
 
 
 # --- Validação por estágios (ADR 0002) -------------------------------------
