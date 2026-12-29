@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -12,8 +13,10 @@ from mcp.client.stdio import StdioServerParameters
 from mcp_kicad import kicad_cli
 from mcp_kicad.errors import KicadCliNotFound
 
-# Onde os pacotes oficiais do KiCad instalam os projetos de demo.
+# Onde os pacotes oficiais do KiCad instalam os projetos de demo. MCP_KICAD_DEMOS vem antes:
+# serve para AppImage e outras instalações fora do padrão.
 _DEMO_DIRS = [
+    *([Path(os.environ["MCP_KICAD_DEMOS"])] if os.environ.get("MCP_KICAD_DEMOS") else []),
     Path("/usr/share/kicad/demos"),
     Path("/Applications/KiCad/KiCad.app/Contents/SharedSupport/demos"),  # DMG do macOS
     Path("/Library/Application Support/kicad/demos"),  # cask do Homebrew
@@ -78,11 +81,15 @@ def demo_project(tmp_path: Path):
 
 @pytest.fixture
 def server_params() -> StdioServerParameters:
-    """Servidor MCP como processo filho, para falar JSON-RPC por stdio."""
+    """Servidor MCP como processo filho, para falar JSON-RPC por stdio.
+
+    O cliente stdio não repassa o ambiente inteiro: sem isto, o servidor não vê o MCP_KICAD_CLI.
+    """
+    cli = os.environ.get("MCP_KICAD_CLI")
     return StdioServerParameters(
         command=sys.executable,
         args=["-m", "mcp_kicad"],
-        env={"PYTHONDONTWRITEBYTECODE": "1"},
+        env={"PYTHONDONTWRITEBYTECODE": "1"} | ({"MCP_KICAD_CLI": cli} if cli else {}),
     )
 
 

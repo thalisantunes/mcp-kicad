@@ -398,7 +398,8 @@ uv run pytest -q -m "not integration"  # o que o CI roda
 ```
 
 Os testes marcados `integration` usam o `kicad-cli` real e cópias dos demos do
-KiCad; pulam sozinhos quando o `kicad-cli` não existe.
+KiCad; pulam sozinhos quando o `kicad-cli` não existe. Com os demos fora do caminho
+padrão (AppImage, por exemplo), aponte a pasta em `MCP_KICAD_DEMOS`.
 
 ## Roadmap
 
