@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from mcp_kicad.errors import McpKicadError
 from mcp_kicad.validate import checks as ck
 from mcp_kicad.validate.snapshot import Snapshot
 
@@ -142,6 +143,23 @@ def test_thermal_holes_one_finding_per_footprint_respecting_rotation(make_ctx) -
         ("P3", "medium", ["U2"]),
     ]
     assert findings[0].title.startswith("U1: 2 furo") and findings[1].title.startswith("U2: 1 ")
+
+
+def test_truncated_board_is_an_error_not_a_clean_result(make_ctx) -> None:
+    ctx = make_ctx(_pcb(_footprint("U1", 0, _hole("0 0")))[:-10])
+
+    with pytest.raises(McpKicadError):
+        ck.pcb_thermal_holes(ctx)
+
+
+def test_thermal_holes_suggests_filled_and_capped_via(make_ctx) -> None:
+    body = _footprint("U1", 0, _pad("smd", "0 0", "4 4"), _hole("0 0"))
+
+    finding = ck.pcb_thermal_holes(make_ctx(_pcb(body))).findings[0]
+
+    assert "preenchida e tampada" in finding.suggested_action
+    assert "the via finish option does not apply to pads" in finding.detail
+    assert "All through-hole" not in finding.detail
 
 
 # --- pcb.copper_balance ------------------------------------------------------

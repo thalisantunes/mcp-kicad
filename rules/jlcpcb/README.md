@@ -28,8 +28,10 @@ kicad-cli pcb drc --severity-error --exit-code-violations placa.kicad_pcb
 ## A distinção que importa: capacidade ≠ preço de tabela
 
 A JLCPCB publica a **capacidade de processo** (o que a fábrica consegue) e cobra
-extra por parte dela. Os perfis padrão ficam no **envelope sem sobretaxa**: onde
-há "recomendado" e "mínimo", usam o mínimo que não gera cobrança.
+extra por parte dela. Os perfis padrão ficam fora das faixas que as páginas listam
+como cobradas. Onde há "recomendado" e "mínimo" (anel de pad, furo PTH a trilha),
+usam o mínimo: é capacidade publicada, e as páginas **não dizem** se ele tem
+sobretaxa.
 
 | Condição | Custo extra | Fonte, 29/12/2026 |
 |---|---|---|
@@ -40,6 +42,23 @@ há "recomendado" e "mínimo", usam o mínimo que não gera cobrança.
 
 Por isso os perfis padrão travam a via em **0.2 / 0.45 mm**.
 
+**As páginas divergem sobre o furo de 0.2 a 0.3 mm.** A CAP só cobra 0.2 e 0.25 mm
+com diâmetro < 0.45 mm; a CHG diz que furo pequeno custa mais "than that of standard
+holes (with a diameter of ≧ 0.3mm)". Para garantir o preço de tabela, use furo de
+0.3 mm ou confira a cotação.
+
+A CHG não lista sobretaxa de trilha fina em 2 camadas (só em multicamada), por isso o
+perfil de 2 camadas passou de 0.127 para 0.10 mm. É ausência na página, não uma
+promessa de preço.
+
+## Cuidado: o perfil vence o isolamento do projeto
+
+No KiCad, uma regra personalizada **substitui** o isolamento (clearance) da netclass,
+mesmo quando o da netclass é maior. Projeto com alta tensão ou isolamento próprio
+precisa de regra própria **depois** das regras da JLCPCB no `.kicad_dru`: a última que
+casa vence. O `validate` não tem esse problema: ele aplica o perfil numa cópia e
+mantém o que o DRC do projeto já acusou.
+
 ## Valores dos perfis
 
 | Regra | 2 camadas | Multicamada | Absoluto | Fonte, 29/12/2026 |
@@ -48,14 +67,13 @@ Por isso os perfis padrão travam a via em **0.2 / 0.45 mm**.
 | Furo / diâmetro de via | 0.2 / 0.45 | 0.2 / 0.45 | 0.15 / 0.25 | CAP |
 | Anel de via (por lado) | 0.05 | 0.05 | 0.05 | derivado, ver abaixo |
 | Anel de pad metalizado (por lado) | 0.18 | 0.15 | 0.18 | CAP |
-| Broca | 0.2–6.3 | 0.2–6.3 | 0.15–6.3 | CAP |
+| Furo mínimo | 0.2 | 0.2 | 0.15 | CAP |
 | NPTH / castellated, furo mínimo | 0.5 | 0.5 | 0.5 | CAP |
 | Furo a furo: vias / pads | 0.2 / 0.45 | 0.2 / 0.45 | sem regra | CAP |
 | Furo a trilha: via / NPTH / PTH | 0.2 / 0.2 / 0.28 | 0.2 / 0.2 / 0.28 | sem regra | CAP (PTH: 0.35 recomendado) |
 | Furo a cobre interno: via / PTH | — | 0.2 / 0.3 | sem regra | CAP |
 | Pad SMD a pad SMD, redes diferentes | 0.15 | 0.15 | sem regra | CAP |
 | Pad a trilha | 0.1 | 0.1 | sem regra | CAP (1 oz) |
-| Ponte de máscara | 0.10 | 0.10 | sem regra | CAP |
 | Silk: linha / altura de texto | 0.15 / 1.0 | 0.15 / 1.0 | 0.15 / 1.0 | CAP |
 | Silk a pad | 0.15 | 0.15 | sem regra | CAP |
 | Cobre à borda roteada (V-cut: 0.4, sem regra) | 0.2 | 0.2 | 0.2 | CAP |
@@ -64,12 +82,17 @@ Valores em mm, cobre de 1 oz.
 
 A CAP não publica distância de furo entre **via e pad**; os perfis não têm regra para isso.
 
+Entre **pad com furo e via**, o KiCad mede os dois furos com o mesmo valor. Vale 0.2 (o
+do furo da via) nos dois sentidos, então o 0.3 do furo do pad não é conferido nesse par.
+
 ## Outras capacidades (sem regra nos perfis)
 
 | Parâmetro | Valor | Fonte |
 |---|---|---|
 | Trilha/espaço, 2 oz | 0.16 (2 camadas) / 0.15 (multicamada) | CAP, 29/12/2026 |
 | Broca, 1 camada | 0.3–6.3 mm | CAP, 29/12/2026 |
+| Broca, 2 camadas ou mais | 0.15–6.3 mm; furo de 6.3 mm ou mais é fresado | CAP, 29/12/2026 |
+| Ponte de máscara, 1 oz | 0.10 mm (0.13 em preto e branco); o KiCad não tem regra personalizada para isso | CAP, 29/12/2026 |
 | Furo de via preferencial | 0.2 mm | CAP, 29/12/2026 |
 | Via preenchida e tampada | padrão em 6 camadas ou mais | CAP, 29/12/2026 |
 
@@ -82,7 +105,8 @@ São duas regras, porque são dois números diferentes (`annular_width` é por l
   furo/diâmetro (0.2 / 0.45), não o anel: uma via 0.3 / 0.5 tem 0.10 e é isenta.
 - **Pad metalizado de componente** (CAP, PTH 1 oz): 2 camadas, recomendado 0.25,
   mínimo absoluto 0.18; multicamada, recomendado 0.20, mínimo absoluto 0.15.
-  O perfil absoluto usa 0.18 porque não sabe quantas camadas a placa tem.
+  O perfil absoluto usa 0.18, e 0.10 nas trilhas externas, porque não sabe quantas
+  camadas a placa tem. Nesses dois pontos ele é mais rígido que o multicamada.
 
 ## Estrutura das regras
 

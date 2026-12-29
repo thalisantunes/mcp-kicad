@@ -222,6 +222,9 @@ documentada**: pode mudar ou sair do ar. Só o código da peça é enviado; não
 carrinho, pedido nem envio de arquivo. A resposta fica 24 h em
 `$XDG_CACHE_HOME/mcp-kicad/parts/`; `refresh=true` consulta de novo.
 
+Cada chamada pede peças por até ~45 s. Em BOM grande, o que faltou sai em `pending`,
+com `complete: false`: chame de novo (sem `refresh`) e ela continua de onde parou.
+
 ### Validação por estágios
 | Tool | O que faz |
 |---|---|
@@ -272,7 +275,8 @@ confiabilidade/montagem; P2 = um revisor apontaria; P3 = acabamento. Do KiCad:
 - serigrafia que vem de footprint de biblioteca (a desenhada na placa continua valendo);
 - texto de serigrafia abaixo do mínimo da JLCPCB (1,0 mm de altura, 0,15 mm de traço), em `fab.rules`;
 - `pcb.thermal_holes`: pad com furo de até 0,5 mm dentro de pad SMD do mesmo footprint. O furo
-  pode ficar aberto e drenar a solda; via no lugar do pad resolve;
+  pode ficar aberto e drenar a solda. A troca que resolve é via **preenchida e tampada**, padrão da
+  JLCPCB só em 6 camadas ou mais;
 - `pcb.copper_balance`: camada interna com menos de 30 % de cobre entre vizinhas acima de 60 %.
   Os limites são heurística deste projeto, não da fábrica.
 
@@ -358,6 +362,10 @@ Perfis em [`rules/jlcpcb/`](rules/jlcpcb/):
 | `2layer` | 2 camadas, 1 oz. Default. |
 | `4layer`, `6layer` | Multicamada: 0.09 mm. A JLCPCB não publica número próprio para 6 camadas. |
 | `absoluto` | Limites físicos da fábrica — **com sobretaxa**. |
+
+**Atenção:** no KiCad, o perfil **substitui** o isolamento (clearance) da netclass, mesmo quando o
+do projeto é maior. Com alta tensão ou isolamento próprio, acrescente a sua regra depois das da
+JLCPCB no `.kicad_dru`.
 
 Os perfis padrão ficam dentro do envelope **sem sobretaxa**, que é mais estreito
 que a capacidade anunciada. A pegadinha principal: a JLCPCB cobra extra por via

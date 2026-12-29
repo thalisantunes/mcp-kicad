@@ -27,6 +27,9 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
 - O anel mínimo de 0,13 mm valia também para via e reprovava a via 0,2/0,45, que o próprio perfil
   recomenda. Via e pad metalizado agora têm regras separadas.
+- "Pad a trilha" não pegava pad SMD e pegava via; agora vale para pad.
+- Furo acima de 6,3 mm não reprova mais: a fábrica fresa.
+- Removida a regra de ponte de máscara: nunca disparava (usava `silk_clearance`).
 
 ## [0.3.0] — 2026-10-28
 

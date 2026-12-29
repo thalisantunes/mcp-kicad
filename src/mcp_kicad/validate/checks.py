@@ -235,13 +235,15 @@ def pcb_thermal_holes(ctx: Context) -> CheckOutput:
             f"{ref}: {count} furo(s) metalizado(s) <= 0,5 mm dentro de pad SMD",
             detail=(
                 "Pad com furo não recebe o acabamento de via: \"the via finish option does not "
-                f"apply to pads\" ({_VIA_COVERING_URL}, 29/12/2026). A tabela da mesma página diz "
-                '\"All through-hole solder pads are covered and filled with Epoxy/Copper\"; o '
-                "furo pode ficar aberto e drenar a solda."
+                f"apply to pads\" ({_VIA_COVERING_URL}, 29/12/2026). O furo pode ficar aberto "
+                "e drenar a solda."
             ),
             locator={"refs": [ref], "x_mm": x, "y_mm": y},
             rule="thermal-holes",
-            suggested_action="Usar via no lugar do pad com furo, ou confirmar no pedido.",
+            suggested_action=(
+                "Usar via preenchida e tampada (epóxi ou cobre) no lugar do pad com furo: "
+                "padrão da JLCPCB só em 6 camadas ou mais; abaixo disso, pedir."
+            ),
             confidence="medium",
         )
         for i, (ref, count, (x, y)) in enumerate(holes, 1)

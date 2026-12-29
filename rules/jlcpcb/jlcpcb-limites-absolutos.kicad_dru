@@ -8,18 +8,16 @@
 #     você aceitar o custo extra.
 #
 # Sobretaxas nesta faixa:
-#   - trilha/espaço em 3.0-3.5 mil, multicamada (CHG): +20% (4-8 camadas),
-#     +30% (10+ camadas) sobre o valor do pedido
 #   - furo de via pequeno ou diâmetro pequeno (CAP, ver "Vias" abaixo)
 #
 # Assume 1 oz. Cobre pesado sobe todos os mínimos de trilha.
 #
 # Fontes (números e derivações marcados um a um; tabela em rules/jlcpcb/README.md):
 #   CAP = https://jlcpcb.com/capabilities/pcb-capabilities (lida em 29/12/2026)
-#   CHG = https://jlcpcb.com/help/article/in-what-cases-will-there-be-charged-extra (lida em 29/12/2026)
 
 # --- Trilhas ---------------------------------------------------------------
-# CAP: 0.10 mm em 1-2 camadas, 0.09 mm em multicamada (1 oz).
+# CAP: 0.10 mm em 1-2 camadas, 0.09 mm em multicamada (1 oz). O perfil não sabe quantas camadas a
+# placa tem: nas externas vale o número de 2 camadas (0.10); camada interna só existe em multicamada.
 
 (rule "JLC ABS: largura mínima de trilha (externas)"
 	# CAP, 29/12/2026
@@ -70,9 +68,9 @@
 
 # --- Furos -----------------------------------------------------------------
 
-(rule "JLC ABS: furo mecânico (faixa fabricável)"
-	# CAP, 29/12/2026
-	(constraint hole_size (min 0.15mm) (max 6.3mm)))
+(rule "JLC ABS: furo mecânico mínimo"
+	# CAP, 29/12/2026 (broca a partir de 0.15; 6.3 mm ou mais é fresado, não recusado)
+	(constraint hole_size (min 0.15mm)))
 
 (rule "JLC ABS: furo mínimo não metalizado (NPTH)"
 	# CAP, 29/12/2026

@@ -3,46 +3,16 @@
 from __future__ import annotations
 
 import csv
-import re
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import kicad_cli
+from . import kicad_cli, sexpr
 from .errors import InvalidInput, InvalidPath, UnexpectedCliOutput
 
-_TOKEN = re.compile(r'\s+|\(|\)|"(?:\\.|[^"\\])*"|[^\s()"]+|"', re.DOTALL)
-_ESCAPES = {"n": "\n", "t": "\t", "r": "\r"}
 _HEADER = ["ref", "pin", "net"]
 _UNCONNECTED = "unconnected-("
 _LIMIT = 50
-
-
-def parse_sexpr(text: str) -> list[Any]:
-    """Lê uma s-expression única em listas de strings aninhadas."""
-    stack: list[list[Any]] = [[]]
-    for match in _TOKEN.finditer(text):
-        token = match.group()
-        if token.isspace():
-            continue
-        if token == "(":
-            stack.append([])
-        elif token == ")":
-            if len(stack) == 1:
-                raise UnexpectedCliOutput("netlist: ')' sem '(' correspondente")
-            node = stack.pop()
-            stack[-1].append(node)
-        elif token == '"':
-            raise UnexpectedCliOutput("netlist: aspas sem fechamento")
-        elif token.startswith('"'):
-            stack[-1].append(
-                re.sub(r"\\(.)", lambda m: _ESCAPES.get(m[1], m[1]), token[1:-1], flags=re.DOTALL)
-            )
-        else:
-            stack[-1].append(token)
-    if len(stack) != 1 or len(stack[0]) != 1 or not isinstance(stack[0][0], list):
-        raise UnexpectedCliOutput("netlist: s-expression incompleta ou vazia")
-    return stack[0][0]
 
 
 def _children(node: list[Any], tag: str) -> list[list[Any]]:
@@ -56,9 +26,16 @@ def _value(node: list[Any], tag: str) -> str:
     return found[0][1]
 
 
-def _read_netlist(text: str) -> tuple[dict[str, set[str]], dict[tuple[str, str], str]]:
-    """Devolve (ref → pinos do símbolo) e ((ref, pino) → rede)."""
-    root = parse_sexpr(text)
+def _short_name(net: str) -> str:
+    return net.rsplit("/", 1)[-1].replace("{slash}", "/")
+
+
+def _read_netlist(text: str) -> tuple[dict[str, set[str]], dict[tuple[str, str], set[str]]]:
+    """Devolve (ref → pinos do símbolo) e ((ref, pino) → redes).
+
+    Símbolo com dois pinos de mesmo número pode estar em mais de uma rede.
+    """
+    root = sexpr.parse(text)
     if not root or root[0] != "export" or not _children(root, "nets"):
         raise UnexpectedCliOutput("netlist: formato inesperado (sem 'export'/'nets')")
 
@@ -71,11 +48,11 @@ def _read_netlist(text: str) -> tuple[dict[str, set[str]], dict[tuple[str, str],
                     for group in _children(unit, "pins"):
                         numbers.update(_value(p, "num") for p in _children(group, "pin"))
 
-    nets: dict[tuple[str, str], str] = {}
+    nets: dict[tuple[str, str], set[str]] = {}
     for net in _children(_children(root, "nets")[0], "net"):
         name = _value(net, "name")
         for node in _children(net, "node"):
-            nets[_value(node, "ref"), _value(node, "pin")] = name
+            nets.setdefault((_value(node, "ref"), _value(node, "pin")), set()).add(name)
     return pins, nets
 
 
@@ -118,9 +95,12 @@ def check_connections(sch_path: str | Path, expected_csv: str | Path) -> dict[st
     """Compara a netlist do esquemático com o CSV `ref,pin,net`.
 
     Nome de rede: o esperado casa com a rede de nome idêntico. Se não existe rede com
-    esse nome e ele não tem "/", casa com o nome sem o caminho hierárquico
-    ("/sensor/SDA" casa com "SDA"), desde que só uma rede termine assim; havendo mais
-    de uma, o pino sai em `wrong` com `ambiguous`. Rede vazia = pino sem ligação.
+    esse nome, casa com o nome sem o caminho hierárquico ("/sensor/SDA" casa com "SDA"),
+    desde que só uma rede termine assim; havendo mais de uma, o pino sai em `wrong` com
+    `ambiguous`. A "/" escrita no próprio rótulo, que o KiCad exporta como `{slash}`,
+    vale como "/" nesse nome curto ("/SDA{slash}MOSI" casa com "SDA/MOSI"). Rede vazia =
+    pino sem ligação. Pino ligado a mais de uma rede (números repetidos no símbolo) sai
+    em `wrong`, com os nomes em `found` separados por ", ".
 
     `ok` é False se houver `missing` ou `wrong`; `extra` (pino ligado, de peça citada
     no CSV, que o CSV não lista) sozinho não reprova. Listas limitadas a 50 itens,
@@ -134,8 +114,16 @@ def check_connections(sch_path: str | Path, expected_csv: str | Path) -> dict[st
             raise UnexpectedCliOutput(f"kicad-cli não gerou a netlist de {sch_path}")
         pins, nets = _read_netlist(out.read_text(encoding="utf-8"))
 
-    connected = {k: v for k, v in nets.items() if not v.startswith(_UNCONNECTED)}
-    names = set(connected.values())
+    connected: dict[tuple[str, str], str] = {}
+    names: set[str] = set()
+    shorted: set[tuple[str, str]] = set()  # pinos em mais de uma rede
+    for key, pin_nets in nets.items():
+        real = sorted(name for name in pin_nets if not name.startswith(_UNCONNECTED))
+        if real:
+            connected[key] = ", ".join(real)
+            names.update(real)
+            if len(real) > 1:
+                shorted.add(key)
 
     missing: list[dict[str, str]] = []
     wrong: list[dict[str, Any]] = []
@@ -153,9 +141,9 @@ def check_connections(sch_path: str | Path, expected_csv: str | Path) -> dict[st
                 targets.append(None)
             continue
         candidates = [net] if net in names else []
-        if not candidates and "/" not in net:
-            candidates = sorted(n for n in names if n.rsplit("/", 1)[-1] == net)
-        if candidates == [found]:
+        if not candidates:
+            candidates = sorted(n for n in names if _short_name(n) == net)
+        if candidates == [found] and (ref, pin) not in shorted:
             continue
         item["found"] = found
         if len(candidates) > 1:

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from mcp_kicad import kicad_cli, netlist
-from mcp_kicad.errors import InvalidInput, UnexpectedCliOutput
+from mcp_kicad.errors import InvalidInput
 
 
 def _comp(ref: str, pins: int = 4) -> str:
@@ -56,18 +56,6 @@ def check(tmp_path, monkeypatch):
 
     run.state = state
     return run
-
-
-def test_parse_handles_quotes_and_escapes() -> None:
-    tree = netlist.parse_sexpr(r'(a "x (y) \"z\" \\" b (c ""))')
-
-    assert tree == ["a", 'x (y) "z" \\', "b", ["c", ""]]
-
-
-@pytest.mark.parametrize("text", ["", "(a (b)", "a)", '(a "b)', "(a) (b)"])
-def test_parse_rejects_broken_text(text) -> None:
-    with pytest.raises(UnexpectedCliOutput):
-        netlist.parse_sexpr(text)
 
 
 def test_all_matching_with_bom_and_short_names(check) -> None:
@@ -128,6 +116,34 @@ def test_exact_name_wins_over_hierarchical_one(check) -> None:
     result = check("ref,pin,net\nU1,3,SDA\nU1,2,SDA\n", text)
 
     assert [(w["pin"], w["found"]) for w in result["wrong"]] == [("2", "/sensor/SDA")]
+
+
+def test_pin_number_on_two_nets_is_wrong(check) -> None:
+    text = NETLIST.replace('(node (ref "R2") (pin "1")', '(node (ref "U1") (pin "1")')
+
+    result = check("ref,pin,net\nU1,1,GND\n", text)
+
+    assert result["ok"] is False
+    assert result["wrong"] == [
+        {"ref": "U1", "pin": "1", "expected": "GND", "found": "/GND, /sensor/SCL"}
+    ]
+
+
+def test_loose_twin_pin_does_not_hide_the_connected_one(check) -> None:
+    text = NETLIST.replace('(node (ref "U1") (pin "4")', '(node (ref "U1") (pin "1")')
+
+    result = check("ref,pin,net\nU1,1,GND\n", text)
+
+    assert result["ok"] is True, result
+
+
+@pytest.mark.parametrize("expected", ["SDA/MOSI", "/sensor/SDA{slash}MOSI"])
+def test_slash_inside_a_label_name(check, expected) -> None:
+    text = NETLIST.replace("/sensor/SDA", "/sensor/SDA{slash}MOSI")
+
+    result = check(f"ref,pin,net\nU1,2,{expected}\n", text)
+
+    assert result["ok"] is True, result
 
 
 def test_lists_are_capped_at_50(check) -> None:

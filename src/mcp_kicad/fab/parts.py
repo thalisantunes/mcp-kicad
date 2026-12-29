@@ -7,6 +7,7 @@ pedido ou envio de arquivo, e nada que identifique o usuário.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import http.client
 import json
@@ -32,6 +33,7 @@ SOURCE = (
 PAUSE_S = 0.5  # pedidos em paralelo ou muito juntos respondem 429
 RETRIES = 3
 TTL_S = 24 * 3600
+DEADLINE_S = 45  # por chamada: o cliente MCP desiste de uma tool que demora demais
 _TIMEOUT_S = 10
 _MAX_CONSECUTIVE_FAILURES = 3
 _CODE = re.compile(r"C[0-9]+")
@@ -49,8 +51,11 @@ def _post(body: bytes) -> bytes:
         return resp.read()
 
 
-def _request(code: str) -> bytes:
-    """Resposta crua da busca. Repete em 429, 5xx e falha de rede, com espera crescente."""
+def _request(code: str, deadline: float) -> bytes:
+    """Resposta crua da busca. Repete em 429, 5xx e falha de rede, com espera crescente.
+
+    Não repete se a espera passaria de `deadline` (`time.monotonic`).
+    """
     body = json.dumps({"keyword": code, "currentPage": 1, "pageSize": 5}).encode()
     for attempt in range(RETRIES + 1):
         try:
@@ -61,15 +66,19 @@ def _request(code: str) -> bytes:
                 break
         except (OSError, http.client.HTTPException) as exc:  # URLError e timeout são OSError
             failure = exc
-        if attempt < RETRIES:
-            time.sleep(2**attempt)
+        if attempt == RETRIES or time.monotonic() + 2**attempt >= deadline:
+            break
+        time.sleep(2**attempt)
     raise PartsApiError(f"falha ao consultar {code}: {failure}")
 
 
 def _find(code: str, raw: bytes) -> dict[str, Any] | None:
     """O item com `componentCode` exatamente igual (a busca é por texto), ou None."""
     try:
-        page = json.loads(raw)["data"]["componentPageInfo"]
+        data = json.loads(raw)
+        if "code" in data and data["code"] != 200:  # erro da API com HTTP 200
+            raise PartsApiError(f"a API respondeu code {data['code']!r} para {code}")
+        page = data["data"]["componentPageInfo"]
         items = (page or {}).get("list") or []
         item = next((i for i in items if i["componentCode"] == code), None)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -113,19 +122,18 @@ def _cache_dir() -> Path:
     return root / "mcp-kicad" / "parts"
 
 
-def _read_cache(code: str) -> tuple[float, dict[str, Any] | None] | None:
+def _read_cache(code: str) -> tuple[float, dict[str, Any]] | None:
     """(quando, item) se houver cache válido e dentro do prazo; senão None."""
     try:
         data = json.loads((_cache_dir() / f"{code}.json").read_text(encoding="utf-8"))
         checked, item = float(data["checked_at"]), data["item"]
-        if item is not None:
-            _normalize(code, item)
+        _normalize(code, item)
     except (OSError, ValueError, KeyError, TypeError, PartsApiError):
         return None
-    return (checked, item) if time.time() - checked < TTL_S else None
+    return (checked, item) if 0 <= time.time() - checked < TTL_S else None
 
 
-def _write_cache(code: str, checked: float, item: dict[str, Any] | None) -> None:
+def _write_cache(code: str, checked: float, item: dict[str, Any]) -> None:
     folder = _cache_dir()
     folder.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
@@ -153,12 +161,6 @@ def _read_bom(bom_csv: str | Path) -> tuple[dict[str, dict[str, Any]], list[dict
             for row in reader:
                 designators = [d.strip() for d in (row["Designator"] or "").split(",") if d.strip()]
                 code = (row["LCSC Part #"] or "").strip()
-                try:
-                    quantity = int(row["Quantity"])
-                except (TypeError, ValueError) as exc:
-                    raise InvalidInput(
-                        f"linha {reader.line_num}: Quantity não é inteiro: {row['Quantity']!r}"
-                    ) from exc
                 if not code:
                     without.append(
                         {
@@ -169,6 +171,16 @@ def _read_bom(bom_csv: str | Path) -> tuple[dict[str, dict[str, Any]], list[dict
                         }
                     )
                     continue
+                try:
+                    quantity = int(row["Quantity"])
+                except (TypeError, ValueError) as exc:
+                    raise InvalidInput(
+                        f"linha {reader.line_num}: Quantity não é inteiro: {row['Quantity']!r}"
+                    ) from exc
+                if quantity < 1:
+                    raise InvalidInput(
+                        f"linha {reader.line_num}: Quantity deve ser >= 1: {quantity}"
+                    )
                 entry = codes.setdefault(code, {"quantity": 0, "designators": []})
                 entry["quantity"] += quantity
                 entry["designators"] += designators
@@ -187,8 +199,10 @@ def check_bom(bom_csv: str | Path, boards: int = 1, refresh: bool = False) -> di
     not_found: list[str] = []
     invalid: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
+    pending: list[str] = []
     failures = 0
     asked = False
+    deadline = time.monotonic() + DEADLINE_S
     for code, entry in codes.items():
         if not _CODE.fullmatch(code):  # o código vira nome de arquivo e vai para a rede
             invalid.append({"lcsc": code, "designators": entry["designators"]})
@@ -197,6 +211,11 @@ def check_bom(bom_csv: str | Path, boards: int = 1, refresh: bool = False) -> di
         if cached:
             checked, item = cached
         else:
+            if asked and failures < _MAX_CONSECUTIVE_FAILURES and time.monotonic() < deadline:
+                time.sleep(PAUSE_S)
+            if time.monotonic() >= deadline:
+                pending.append(code)
+                continue
             if failures >= _MAX_CONSECUTIVE_FAILURES:
                 errors.append(
                     {
@@ -206,12 +225,10 @@ def check_bom(bom_csv: str | Path, boards: int = 1, refresh: bool = False) -> di
                     }
                 )
                 continue
-            if asked:
-                time.sleep(PAUSE_S)
             asked = True
             try:
                 try:
-                    raw = _request(code)
+                    raw = _request(code, deadline)
                 except PartsApiError:
                     failures += 1
                     raise
@@ -222,12 +239,13 @@ def check_bom(bom_csv: str | Path, boards: int = 1, refresh: bool = False) -> di
                     {"lcsc": code, "designators": entry["designators"], "error": str(exc)}
                 )
                 continue
+            if item is None:  # não vai para o cache
+                not_found.append(code)
+                continue
             checked = time.time()
-            _write_cache(code, checked, item)
+            with contextlib.suppress(OSError):  # o cache é só otimização
+                _write_cache(code, checked, item)
 
-        if item is None:
-            not_found.append(code)
-            continue
         part = _normalize(code, item)
         needed = entry["quantity"] * boards
         unit = None
@@ -254,6 +272,8 @@ def check_bom(bom_csv: str | Path, boards: int = 1, refresh: bool = False) -> di
         "not_found": not_found,
         "invalid": invalid,
         "errors": errors,
+        "pending": pending,
+        "complete": not pending and not errors,
         "total_usd": round(sum(p["line_total_usd"] or 0 for p in parts), 4),
         "counts": {
             kind: sum(p["type"] == kind for p in parts)

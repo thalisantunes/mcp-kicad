@@ -95,9 +95,10 @@ def sch_erc(
 def sch_check_connections(sch_path: str, expected_csv: str) -> dict[str, Any]:
     """Confere as ligações do .kicad_sch contra um CSV `ref,pin,net` (UTF-8, com cabeçalho).
 
-    `net` vazio significa que o pino deve estar sem ligação. O nome casa exato; sem "/"
-    no esperado, casa também o nome sem o caminho hierárquico ("/sensor/SDA" = "SDA"),
-    desde que não seja ambíguo.
+    `net` vazio significa que o pino deve estar sem ligação. O nome casa exato; se não
+    há rede com o nome exato, casa o nome sem o caminho hierárquico ("/sensor/SDA" =
+    "SDA"; "/SDA{slash}MOSI" = "SDA/MOSI"), desde que não seja ambíguo. Pino ligado a
+    mais de uma rede sai em `wrong`, com os nomes em `found` separados por ", ".
 
     Retorno: `ok`, `checked`, `missing` (peça/pino inexistente ou sem ligação), `wrong`
     (esperado × `found`; `swapped_with` quando dois pinos estão trocados entre si),
@@ -207,6 +208,9 @@ def jlcpcb_apply_rules(pcb_path: str, profile: str = jlcpcb.DEFAULT_PROFILE) -> 
     primeira vez e esse .bak nunca é sobrescrito: `backup_preexistente: true` no
     retorno avisa que o .bak já existia e o arquivo atual foi trocado sem backup
     novo. Rode pcb_drc depois para ver o resultado.
+
+    As regras do perfil SUBSTITUEM o clearance das netclasses, mesmo quando o do
+    projeto é maior: com alta tensão, acrescente a regra própria no fim do arquivo.
     """
     return _guard(jlcpcb.apply_rules, pcb_path, profile)
 
@@ -278,10 +282,14 @@ def jlcpcb_check_bom(bom_csv: str, boards: int = 1, refresh: bool = False) -> di
     sem login, carrinho ou pedido de compra. Respostas ficam 24 h em cache
     (`refresh=True` ignora). `boards` multiplica a quantidade.
 
+    Leva até ~45 s por chamada, mais a tentativa em curso. Se vier `pending` (códigos
+    não consultados), chame de novo com `refresh=False`, que continua de onde parou;
+    com `refresh=True` repetido a consulta recomeça do zero.
+
     Retorno: `parts` (needed, stock, enough, type Basic/Preferred/Extended,
     unit_price_usd, line_total_usd, designators, checked_at...), `missing_lcsc`,
-    `not_found`, `invalid`, `errors`, `total_usd` (só o que tem preço), `counts` e
-    `source`.
+    `not_found`, `invalid`, `errors`, `pending`, `complete` (false se há `pending` ou
+    `errors`), `total_usd` (só o que tem preço), `counts` e `source`.
     """
     return _guard(parts.check_bom, bom_csv, boards=boards, refresh=refresh)
 

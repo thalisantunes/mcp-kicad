@@ -241,3 +241,113 @@ def test_bad_input(api, bom, tmp_path) -> None:
     with pytest.raises(InvalidInput, match="coluna"):
         parts.check_bom(other)
     assert api.calls == []
+
+
+@pytest.mark.parametrize("status", [500, 429, None])
+def test_error_code_in_the_body_is_a_failure_not_not_found(api, bom, status) -> None:
+    api.responses["C1"] = json.dumps({"code": status, "data": None}).encode()
+
+    result = parts.check_bom(bom("R1,R,1,1k,C1"))
+
+    assert result["not_found"] == []
+    assert [e["lcsc"] for e in result["errors"]] == ["C1"]
+    assert result["complete"] is False
+
+
+def test_code_200_in_the_body_is_accepted(api, bom) -> None:
+    api.responses["C1"] = json.dumps({"code": 200, **json.loads(_response(_item("C1")))}).encode()
+
+    assert [p["lcsc"] for p in parts.check_bom(bom("R1,R,1,1k,C1"))["parts"]] == ["C1"]
+
+
+def test_not_found_is_not_cached(api, bom) -> None:
+    api.responses["C1"] = _response()
+    path = bom("R1,R,1,1k,C1")
+
+    parts.check_bom(path)
+    parts.check_bom(path)
+
+    assert api.calls == ["C1", "C1"]
+
+
+def test_unwritable_cache_does_not_fail_the_query(api, bom, monkeypatch, tmp_path) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(blocker))
+
+    result = parts.check_bom(bom("R1,R,1,1k,C1"))
+
+    assert [p["lcsc"] for p in result["parts"]] == ["C1"]
+
+
+@pytest.mark.parametrize("checked", ["9999999999", "Infinity", "-Infinity", "NaN"])
+def test_cache_with_impossible_date_is_ignored(api, bom, tmp_path, checked) -> None:
+    folder = tmp_path / "cache" / "mcp-kicad" / "parts"
+    folder.mkdir(parents=True)
+    item = json.dumps(_item("C1"))
+    (folder / "C1.json").write_text(f'{{"checked_at": {checked}, "item": {item}}}')
+
+    parts.check_bom(bom("R1,R,1,1k,C1"))
+
+    assert api.calls == ["C1"]
+
+
+@pytest.mark.parametrize("quantity", ["0", "-2"])
+def test_quantity_below_one(api, bom, quantity) -> None:
+    with pytest.raises(InvalidInput, match="linha 2"):
+        parts.check_bom(bom(f"R1,R,{quantity},1k,C1"))
+
+
+def test_row_without_code_does_not_need_quantity(api, bom) -> None:
+    result = parts.check_bom(bom("J1,Conn,,J,"))
+
+    assert [m["designators"] for m in result["missing_lcsc"]] == [["J1"]]
+    assert result["complete"] is True
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Relógio falso: cada pedido à API leva `clock[1]` segundos."""
+    state = [0.0, 20.0]
+    monkeypatch.setattr(parts.time, "monotonic", lambda: state[0])
+    return state
+
+
+def _slow(api, monkeypatch, clock) -> None:
+    def post(body: bytes) -> bytes:
+        clock[0] += clock[1]
+        return api.post(body)
+
+    monkeypatch.setattr(parts, "_post", post)
+
+
+def test_deadline_leaves_pending_and_next_call_resumes(api, bom, monkeypatch, clock) -> None:
+    parts.check_bom(bom("R5,R,1,1k,C5"))
+    api.calls.clear()
+    _slow(api, monkeypatch, clock)
+    path = bom(*(f"R{n},R,1,1k,C{n}" for n in range(1, 6)))
+
+    first = parts.check_bom(path)
+
+    assert api.calls == ["C1", "C2", "C3"]  # 0 s, 20 s, 40 s
+    assert first["pending"] == ["C4"]
+    assert first["complete"] is False
+    assert [p["lcsc"] for p in first["parts"]] == ["C1", "C2", "C3", "C5"]
+
+    second = parts.check_bom(path)
+
+    assert api.calls == ["C1", "C2", "C3", "C4"]
+    assert second["pending"] == []
+    assert second["complete"] is True
+
+
+def test_no_retry_after_the_deadline(api, bom, monkeypatch, clock) -> None:
+    clock[1] = 30.0
+    api.responses["C1"] = _http_error(500)
+    _slow(api, monkeypatch, clock)
+
+    result = parts.check_bom(bom("R1,R,1,1k,C1", "R2,R,1,1k,C2"))
+
+    assert api.calls == ["C1", "C1"]
+    assert [e["lcsc"] for e in result["errors"]] == ["C1"]
+    assert result["pending"] == ["C2"]

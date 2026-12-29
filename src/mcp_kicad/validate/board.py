@@ -10,26 +10,15 @@ import re
 from collections.abc import Iterator
 from itertools import pairwise
 
-_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|[()]|[^\s()"]+')
+from .. import sexpr
 
 Node = list  # [nome, átomo | Node, ...]
 
 
 def parse(text: str) -> Node:
     """Devolve o nó `kicad_pcb` (lista vazia se o arquivo não for um)."""
-    stack: list[list] = [[]]
-    for match in _TOKEN.finditer(text):
-        token = match.group()
-        if token == "(":
-            node: list = []
-            stack[-1].append(node)
-            stack.append(node)
-        elif token == ")":
-            if len(stack) > 1:
-                stack.pop()
-        else:
-            stack[-1].append(token[1:-1] if token[0] == '"' else token)
-    return next((n for n in stack[0] if isinstance(n, list) and n[:1] == ["kicad_pcb"]), [])
+    root = sexpr.parse(text)
+    return root if root[:1] == ["kicad_pcb"] else []
 
 
 def children(node: Node, *names: str) -> Iterator[Node]:

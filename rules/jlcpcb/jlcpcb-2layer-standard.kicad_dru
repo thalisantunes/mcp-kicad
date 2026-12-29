@@ -53,9 +53,9 @@
 
 # --- Furos -----------------------------------------------------------------
 
-(rule "JLC 2L: furo mecânico (faixa fabricável)"
-	# CAP, 29/12/2026 (broca 0.15-6.3; abaixo de 0.2 custa mais)
-	(constraint hole_size (min 0.2mm) (max 6.3mm)))
+(rule "JLC 2L: furo mecânico mínimo"
+	# CAP, 29/12/2026 (broca a partir de 0.15; 6.3 mm ou mais é fresado, não recusado)
+	(constraint hole_size (min 0.2mm)))
 
 (rule "JLC 2L: furo mínimo não metalizado (NPTH)"
 	# CAP, 29/12/2026
@@ -102,16 +102,7 @@
 (rule "JLC 2L: pad a trilha"
 	# CAP, 29/12/2026 (1 oz)
 	(constraint clearance (min 0.1mm))
-	(condition "A.isPlated() && B.Type == 'track'"))
-
-# --- Máscara de solda ------------------------------------------------------
-# Ponte mínima em 1 oz, cores padrão; cores especiais e cobre pesado exigem mais.
-
-(rule "JLC 2L: ponte mínima de máscara de solda"
-	# CAP, 29/12/2026
-	(constraint silk_clearance (min 0.1mm))
-	(layer outer)
-	(condition "A.Type == 'pad' && B.Type == 'pad'"))
+	(condition "A.Type == 'pad' && B.Type == 'track'"))
 
 # --- Silkscreen ------------------------------------------------------------
 
