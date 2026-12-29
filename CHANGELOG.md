@@ -3,6 +3,17 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Adicionado
+
+- Tools `pcb_thermal_sim` (KiTherm), `pcb_voltage_drop` (padne), `pcb_export_web3d` e
+  `sch_draw_from_json` (boardkit). Os programas são externos, instalados pelo usuário e
+  chamados por subprocess (KiTherm e padne são GPL-3.0). Variáveis `MCP_KICAD_KITHERM`,
+  `MCP_KICAD_PADNE` e `MCP_KICAD_BOARDKIT`; erros `MK-EXT-001/002/003/004`.
+  O boardkit não é distribuído publicamente. `sch_draw_from_json` executa os `.py` da
+  pasta de posições e exige `allow_code_execution`.
+
 ## [0.3.0] — 2026-10-28
 
 ### Adicionado
