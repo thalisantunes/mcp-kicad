@@ -70,6 +70,18 @@ class InvalidPath(McpKicadError):
     code = "MK-GEN-002"
 
 
+class InvalidInput(McpKicadError):
+    """Argumento de tool ou CSV de entrada inválido."""
+
+    code = "MK-GEN-003"
+
+
+class PartsApiError(McpKicadError):
+    """Consulta de peças na JLCPCB falhou, ou a resposta veio em formato inesperado."""
+
+    code = "MK-FAB-005"
+
+
 class InternalError(McpKicadError):
     """Exceção inesperada (falha de E/S, bug) convertida em erro de tool pelo `_guard`.
 

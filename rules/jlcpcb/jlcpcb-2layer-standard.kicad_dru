@@ -2,123 +2,127 @@
 
 # JLCPCB — 2 camadas, processo PADRÃO (sem sobretaxa)
 #
-# Perfil conservador: fica DENTRO do envelope que a JLCPCB fabrica sem cobrar
-# taxa de processo avançado. Não são os limites absolutos da fábrica — para
-# esses, ver jlcpcb-limites-absolutos.kicad_dru.
+# Fica DENTRO do envelope que a JLCPCB fabrica sem cobrar processo avançado:
+# onde há "recomendado" e "mínimo", vale o mínimo que não gera sobretaxa.
+# Para os limites da fábrica, ver jlcpcb-limites-absolutos.kicad_dru.
 #
-# Cobre: 1 oz (35 µm). Para 2 oz ou mais, trace/space mínimos sobem —
-# ver docs/research-fabricantes.md.
+# Cobre: 1 oz. Para 2 oz ou mais, trace/space mínimos sobem.
 #
 # Uso: PCB Editor > File > Board Setup > Design Rules > Custom Rules
 #      (colar o conteúdo, ou apontar o arquivo .kicad_dru do projeto)
 #
-# Fontes e data de verificação: rules/jlcpcb/README.md
+# Fontes (números e derivações marcados um a um; tabela em rules/jlcpcb/README.md):
+#   CAP = https://jlcpcb.com/capabilities/pcb-capabilities (lida em 29/12/2026)
+#   CHG = https://jlcpcb.com/help/article/in-what-cases-will-there-be-charged-extra (lida em 29/12/2026)
 
 # --- Trilhas ---------------------------------------------------------------
-# 5 mil = 0.127 mm. Abaixo disso a JLCPCB cobra taxa de trilha fina em 2 camadas.
-# A capacidade física é 0.10 mm (1 oz), mas com sobretaxa.
+# CAP: 0.10/0.10 mm em 1-2 camadas (1 oz).
 
 (rule "JLC 2L: largura mínima de trilha"
-	(constraint track_width (min 0.127mm))
+	# CAP, 29/12/2026
+	(constraint track_width (min 0.1mm))
 	(condition "A.Type == 'track'"))
 
 (rule "JLC 2L: espaçamento mínimo entre trilhas"
-	(constraint clearance (min 0.127mm))
+	# CAP, 29/12/2026
+	(constraint clearance (min 0.1mm))
 	(condition "A.Type == 'track' && B.Type == A.Type"))
 
 # --- Vias ------------------------------------------------------------------
-# Combinação isenta de sobretaxa: furo >= 0.2 mm E diâmetro >= 0.45 mm.
-# A JLCPCB cobra extra quando furo < 0.3 mm E diâmetro <= 0.4 mm.
-# Ou seja: 0.2/0.45 é grátis; 0.2/0.40 não é.
+# CAP: furo de 0.1/0.15 mm, ou de 0.2/0.25 mm com diâmetro < 0.45 mm, custa mais.
 
 (rule "JLC 2L: furo mínimo de via"
+	# CAP, 29/12/2026
 	(constraint hole_size (min 0.2mm))
 	(condition "A.Type == 'via'"))
 
 (rule "JLC 2L: diâmetro mínimo de via"
+	# CAP, 29/12/2026
 	(constraint via_diameter (min 0.45mm))
 	(condition "A.Type == 'via'"))
 
-# Anel anular por lado. 0.13 mm é DERIVADO da via isenta 0.2/0.45:
-# (0.45 - 0.2) / 2 = 0.125 mm. A figura publicada pela JLCPCB ("annular ring
-# >= 0.20 mm, 1 oz") não pode ser por lado, senão a própria via recomendada
-# por eles reprovaria. Ver README desta pasta antes de apertar este valor.
-(rule "JLC 2L: anel anular mínimo (por lado, derivado)"
-	(constraint annular_width (min 0.13mm))
-	(condition "A.isPlated()"))
+(rule "JLC 2L: anel anular mínimo de via (por lado, derivado)"
+	# derivado: CAP pede diâmetro 0.1 mm maior que o furo (0.15 preferível); 0.1 / 2 = 0.05
+	(constraint annular_width (min 0.05mm))
+	(condition "A.Type == 'via'"))
+
+(rule "JLC 2L: anel anular mínimo de pad metalizado (por lado)"
+	# CAP, 29/12/2026 (PTH 1 oz 2 camadas: recomendado 0.25, mínimo absoluto 0.18)
+	(constraint annular_width (min 0.18mm))
+	(condition "A.Type == 'pad' && A.isPlated()"))
 
 # --- Furos -----------------------------------------------------------------
 
-(rule "JLC 2L: furo mecânico (faixa fabricável)"
-	(constraint hole_size (min 0.2mm) (max 6.3mm)))
+(rule "JLC 2L: furo mecânico mínimo"
+	# CAP, 29/12/2026 (broca a partir de 0.15; 6.3 mm ou mais é fresado, não recusado)
+	(constraint hole_size (min 0.2mm)))
 
 (rule "JLC 2L: furo mínimo não metalizado (NPTH)"
+	# CAP, 29/12/2026
 	(constraint hole_size (min 0.5mm))
 	(condition "A.Type == 'pad' && !A.isPlated()"))
 
 (rule "JLC 2L: furo mínimo castellated"
-	(constraint hole_size (min 0.6mm))
+	# CAP, 29/12/2026
+	(constraint hole_size (min 0.5mm))
 	(condition "A.Type == 'pad' && A.Fabrication_Property == 'Castellated pad'"))
 
-(rule "JLC 2L: furo a furo, redes diferentes"
-	(constraint hole_to_hole (min 0.5mm))
-	(condition "A.Net != B.Net"))
+(rule "JLC 2L: furo a furo entre vias"
+	# CAP, 29/12/2026
+	(constraint hole_to_hole (min 0.2mm))
+	(condition "A.Type == 'via' && B.Type == A.Type"))
 
-(rule "JLC 2L: via a via, mesma rede"
-	(constraint hole_to_hole (min 0.254mm))
-	(condition "A.Type == 'via' && B.Type == A.Type && A.Net == B.Net"))
+(rule "JLC 2L: furo a furo entre pads"
+	# CAP, 29/12/2026
+	(constraint hole_to_hole (min 0.45mm))
+	(condition "A.Type == 'pad' && B.Type == A.Type"))
 
 (rule "JLC 2L: furo de via a trilha"
-	(constraint hole_clearance (min 0.254mm))
+	# CAP, 29/12/2026
+	(constraint hole_clearance (min 0.2mm))
 	(condition "A.Type == 'via' && B.Type == 'track'"))
 
 (rule "JLC 2L: furo NPTH a trilha"
-	(constraint hole_clearance (min 0.254mm))
+	# CAP, 29/12/2026
+	(constraint hole_clearance (min 0.2mm))
 	(condition "A.Pad_Type == 'NPTH, mechanical' && B.Type == 'track'"))
 
 (rule "JLC 2L: furo PTH a trilha"
-	(constraint hole_clearance (min 0.33mm))
-	(condition "A.isPlated() && B.Type == 'track'"))
+	# CAP, 29/12/2026 (recomendado 0.35, mínimo 0.28)
+	(constraint hole_clearance (min 0.28mm))
+	(condition "A.Type == 'pad' && A.Pad_Type == 'Through-hole' && B.Type == 'track'"))
 
 # --- Pads ------------------------------------------------------------------
 
-(rule "JLC 2L: pad a pad com furo, redes diferentes"
-	(constraint hole_to_hole (min 0.5mm))
-	(condition "A.Type == 'pad' && B.Type == A.Type && A.Net != B.Net"))
-
-(rule "JLC 2L: pad a pad sem furo, redes diferentes"
-	(constraint clearance (min 0.127mm))
-	(condition "A.Type == 'pad' && B.Type == A.Type && A.Net != B.Net"))
+(rule "JLC 2L: pad SMD a pad SMD, redes diferentes"
+	# CAP, 29/12/2026
+	(constraint clearance (min 0.15mm))
+	(condition "A.Pad_Type == 'SMD' && B.Pad_Type == 'SMD' && A.Net != B.Net"))
 
 (rule "JLC 2L: pad a trilha"
-	(constraint clearance (min 0.2mm))
-	(condition "A.isPlated() && B.Type == 'track'"))
-
-# --- Máscara de solda ------------------------------------------------------
-# Ponte de máscara mínima: 0.10 mm (1 oz, cores padrão). Cores especiais
-# e cobre pesado exigem mais — confirmar no pedido.
-
-(rule "JLC 2L: ponte mínima de máscara de solda"
-	(constraint silk_clearance (min 0.1mm))
-	(layer outer)
-	(condition "A.Type == 'pad' && B.Type == 'pad'"))
+	# CAP, 29/12/2026 (1 oz)
+	(constraint clearance (min 0.1mm))
+	(condition "A.Type == 'pad' && B.Type == 'track'"))
 
 # --- Silkscreen ------------------------------------------------------------
 
 (rule "JLC 2L: texto mínimo de silkscreen"
+	# CAP, 29/12/2026
 	(constraint text_thickness (min 0.15mm))
+	# CAP, 29/12/2026
 	(constraint text_height (min 1mm))
 	(layer "?.Silkscreen"))
 
 (rule "JLC 2L: silkscreen a pad"
+	# CAP, 29/12/2026
 	(constraint silk_clearance (min 0.15mm))
 	(layer outer)
 	(condition "A.Type == 'pad' && (B.Type == 'text' || B.Type == 'graphic')"))
 
 # --- Contorno da placa -----------------------------------------------------
-# Limite duro da JLCPCB para borda roteada é 0.2 mm; 0.3 mm é a margem
-# recomendada. V-cut exige 0.4 mm.
+# CAP: borda roteada >= 0.2 mm; V-cut >= 0.4 mm (não coberto por esta regra).
 
-(rule "JLC 2L: cobre ao contorno da placa"
-	(constraint edge_clearance (min 0.3mm))
+(rule "JLC 2L: cobre ao contorno da placa (borda roteada)"
+	# CAP, 29/12/2026
+	(constraint edge_clearance (min 0.2mm))
 	(condition "A.Type == 'track' || A.Type == 'pad' || A.Type == 'via'"))

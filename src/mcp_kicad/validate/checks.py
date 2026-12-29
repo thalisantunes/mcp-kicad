@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from collections.abc import Callable
@@ -12,10 +13,20 @@ from typing import Any
 from .. import kicad_cli
 from ..errors import KicadCliNotFound
 from ..fab import jlcpcb
+from . import board
 from .finding import Finding, from_kicad
 from .snapshot import Snapshot
 
 MIN_KICAD_MAJOR = 10
+
+_SILK_TYPES = frozenset({"silk_overlap", "silk_over_copper", "silk_edge_clearance"})
+_TEXT_TYPES = frozenset({"text_height", "text_thickness"})
+
+THERMAL_HOLE_MAX_MM = 0.5
+_VIA_COVERING_URL = "https://jlcpcb.com/help/article/pcb-via-covering"
+# Heurística NOSSA de empenamento, não é limite publicado pela fábrica.
+COPPER_POOR_PCT = 30.0
+COPPER_RICH_PCT = 60.0
 
 
 @dataclass
@@ -59,18 +70,42 @@ class Context:
             self.shared["drc"] = kicad_cli.drc_report(self.pcb, out, parity=self.sch.is_file())
         return self.shared["drc"]
 
+    def board_tree(self) -> list:
+        """`.kicad_pcb` do snapshot, lido uma vez."""
+        if "board" not in self.shared:
+            self.shared["board"] = board.parse(self.pcb.read_text(encoding="utf-8"))
+        return self.shared["board"]
+
+    def is_footprint_silk(self, violation: dict[str, Any]) -> bool:
+        """Violação de serigrafia em que todo item de silk é de footprint (biblioteca).
+
+        Decide pelo uuid no arquivo: a descrição do item muda com o idioma do KiCad.
+        """
+        if violation.get("type") not in _SILK_TYPES:
+            return False
+        if "silk_owners" not in self.shared:
+            self.shared["silk_owners"] = board.silk_owners(self.board_tree())
+        owners = self.shared["silk_owners"]
+        silk = [owners[u] for i in violation.get("items", []) if (u := i.get("uuid")) in owners]
+        return bool(silk) and all(silk)
+
 
 CheckFn = Callable[[Context], CheckOutput]
 
 
 def _findings(
-    check_id: str, violations: list[dict], *, warning_as: str, sheet=None
+    check_id: str, violations: list[dict], *, warning_as: str, sheet=None, is_minor=None
 ) -> list[Finding]:
-    found = (
-        from_kicad(check_id, i, v, warning_as=warning_as, sheet=sheet)
-        for i, v in enumerate(violations, 1)
-    )
-    return [f for f in found if f is not None]
+    """`is_minor(violação)` rebaixa o achado para P3 (nunca reprova)."""
+    found: list[Finding] = []
+    for i, v in enumerate(violations, 1):
+        finding = from_kicad(check_id, i, v, warning_as=warning_as, sheet=sheet)
+        if finding is None:
+            continue
+        if is_minor and is_minor(v):
+            finding.severity = "P3"
+        found.append(finding)
+    return found
 
 
 # --- S0 --------------------------------------------------------------------
@@ -133,7 +168,9 @@ def sch_erc(ctx: Context) -> CheckOutput:
 def pcb_drc(ctx: Context) -> CheckOutput:
     report = ctx.drc_report()
     violations = [*report.get("violations", []), *report.get("unconnected_items", [])]
-    return CheckOutput(_findings("pcb.drc", violations, warning_as="P1"))
+    return CheckOutput(
+        _findings("pcb.drc", violations, warning_as="P1", is_minor=ctx.is_footprint_silk)
+    )
 
 
 def pcb_parity(ctx: Context) -> CheckOutput:
@@ -180,9 +217,83 @@ def fab_rules(ctx: Context) -> CheckOutput:
             known[key] -= 1
         else:
             new.append(v)
+    def minor(v: dict[str, Any]) -> bool:
+        return v.get("type") in _TEXT_TYPES or ctx.is_footprint_silk(v)
+
     return CheckOutput(
-        _findings("fab.rules", new, warning_as="P1"), {"fab_profile": ctx.fab_profile}
+        _findings("fab.rules", new, warning_as="P1", is_minor=minor),
+        {"fab_profile": ctx.fab_profile},
     )
+
+
+def pcb_thermal_holes(ctx: Context) -> CheckOutput:
+    holes = board.thermal_holes(ctx.board_tree(), THERMAL_HOLE_MAX_MM)
+    findings = [
+        Finding(
+            f"pcb.thermal_holes/{i:03d}",
+            "P3",
+            f"{ref}: {count} furo(s) metalizado(s) <= 0,5 mm dentro de pad SMD",
+            detail=(
+                "Pad com furo não recebe o acabamento de via: \"the via finish option does not "
+                f"apply to pads\" ({_VIA_COVERING_URL}, 29/12/2026). O furo pode ficar aberto "
+                "e drenar a solda."
+            ),
+            locator={"refs": [ref], "x_mm": x, "y_mm": y},
+            rule="thermal-holes",
+            suggested_action=(
+                "Usar via preenchida e tampada (epóxi ou cobre) no lugar do pad com furo: "
+                "padrão da JLCPCB só em 6 camadas ou mais; abaixo disso, pedir."
+            ),
+            confidence="medium",
+        )
+        for i, (ref, count, (x, y)) in enumerate(holes, 1)
+    ]
+    return CheckOutput(findings)
+
+
+def pcb_copper_balance(ctx: Context) -> CheckOutput:
+    """Camada interna pobre em cobre entre vizinhas ricas (30/60 %: heurística nossa)."""
+    tree = ctx.board_tree()
+    order = board.copper_order(tree)
+    if len(order) < 3:
+        return CheckOutput(data={"note": "sem camada interna"})
+    areas, unfilled = board.copper_areas(tree)
+    if unfilled:
+        note = f"{unfilled} zona(s) sem preenchimento salvo: cobre não avaliado"
+        return CheckOutput(data={"note": note})
+    out = ctx.check_dir("pcb.copper_balance") / "stats.json"
+    args = ["pcb", "export", "stats", "--format", "json", "--output", str(out), str(ctx.pcb)]
+    kicad_cli.run(args)
+    stats = json.loads(out.read_text(encoding="utf-8")).get("board", {})
+    match = re.match(r"\s*([\d.]+)\s*mm", str(stats.get("area", "")))
+    total = float(match.group(1)) if match else 0.0
+    if total <= 0:
+        return CheckOutput(data={"note": "área da placa indisponível: cobre não avaliado"})
+    pct = {layer: round(min(100.0, 100 * areas[layer] / total), 1) for layer in order}
+    poor = [
+        layer
+        for above, layer, below in zip(order, order[1:], order[2:], strict=False)
+        if pct[layer] < COPPER_POOR_PCT and min(pct[above], pct[below]) > COPPER_RICH_PCT
+    ]
+    findings = [
+        Finding(
+            f"pcb.copper_balance/{i:03d}",
+            "P3",
+            f"{layer} com {pct[layer]} % de cobre entre camadas cheias",
+            detail=(
+                f"Menos de {COPPER_POOR_PCT:.0f} % com as vizinhas acima de "
+                f"{COPPER_RICH_PCT:.0f} %: risco de empenamento. Os limites são heurística deste "
+                "projeto, NÃO um limite publicado pela fábrica, e o cobre é aproximado (zonas "
+                "preenchidas + trilhas)."
+            ),
+            locator={"layer": layer},
+            rule="copper-balance",
+            suggested_action="Avaliar um plano ou preenchimento de cobre nessa camada.",
+            confidence="low",
+        )
+        for i, layer in enumerate(poor, 1)
+    ]
+    return CheckOutput(findings, {"copper_pct": pct})
 
 
 _GERBER_EXT = {
@@ -231,6 +342,8 @@ BUILTIN: dict[str, CheckFn] = {
     "sch.erc": sch_erc,
     "pcb.drc": pcb_drc,
     "pcb.parity": pcb_parity,
+    "pcb.thermal_holes": pcb_thermal_holes,
+    "pcb.copper_balance": pcb_copper_balance,
     "fab.rules": fab_rules,
     "fab.gerbers": fab_gerbers,
 }

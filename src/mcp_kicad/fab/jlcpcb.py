@@ -42,7 +42,12 @@ PROFILES: dict[str, Profile] = {
     "4layer": Profile(
         "4layer",
         "jlcpcb-4layer-standard.kicad_dru",
-        "4 camadas: internas em 0.09 mm, externas em 0.127 mm. Sem sobretaxa.",
+        "Multicamada (4 e 6), 1 oz: trilha/espaço 0.09 mm. Sem sobretaxa.",
+    ),
+    "6layer": Profile(
+        "6layer",
+        "jlcpcb-4layer-standard.kicad_dru",
+        "Multicamada (4 e 6): a JLCPCB não publica número próprio para 6; mesmo arquivo do 4layer.",
     ),
     "absoluto": Profile(
         "absoluto",

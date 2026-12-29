@@ -201,6 +201,8 @@ async def test_tools_over_the_wire(demo_project, tmp_path, server_params) -> Non
     pcb = str(project / "complex_hierarchy.kicad_pcb")
     (project / "complex_hierarchy.kicad_dru").write_text("ORIGINAL_USER_RULES", encoding="utf-8")
     step_path = str(tmp_path / "wire.step")
+    # O demo muda entre versões do KiCad (o 10.0.9 acusa 1 erro): compara com o kicad-cli direto.
+    direct = kicad_cli.pcb_drc(pcb, report_path=tmp_path / "direct.json")
 
     async with stdio_client(server_params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
@@ -216,8 +218,8 @@ async def test_tools_over_the_wire(demo_project, tmp_path, server_params) -> Non
     assert Path(step_path).stat().st_size > 10_000
 
     assert drc.is_error is False
-    assert drc.structured_content["violations"] == 0
-    assert drc.structured_content["first"] == []
+    assert drc.structured_content["violations"] == direct["violations"]
+    assert drc.structured_content["first"] == direct["first"]
 
     assert first.structured_content["backup_preexistente"] is False
     assert second.structured_content["backup_preexistente"] is True

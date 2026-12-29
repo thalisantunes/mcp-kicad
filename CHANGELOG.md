@@ -3,6 +3,34 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Adicionado
+
+- `sch_check_connections`: compara as ligações do esquemático com um CSV `ref,pin,net`.
+- `jlcpcb_check_bom`: estoque, preço e tipo (Basic, Preferred, Extended) de cada código
+  LCSC da BOM, um pedido por vez, com cache de 24 h. Usa uma API pública não documentada.
+- `sch_export_svg` e `pcb_render`: imagens do esquemático e da placa em 3D.
+- Perfil `6layer` (mesmas regras do `4layer`: a JLCPCB só publica "multicamada").
+- `validate`: avisos `pcb.thermal_holes` e `pcb.copper_balance`.
+- Erros `MK-GEN-003` (entrada inválida) e `MK-FAB-005` (consulta de peças).
+
+### Alterado
+
+- Perfis JLCPCB revistos com a página de capacidades de 29/12/2026, com a fonte ao lado de
+  cada número. Mudam, entre outros: trilha/espaço (0,10 em 2 camadas, 0,09 em multicamada),
+  cobre à borda (0,2), folga entre pads SMD (0,15), pad a trilha (0,1) e furo a cobre interno
+  (regra nova em multicamada: via 0,2, PTH 0,3). Um projeto que passava pode reprovar e vice-versa.
+- `validate`: serigrafia de footprint de biblioteca e texto de serigrafia pequeno viram aviso (P3).
+
+### Corrigido
+
+- O anel mínimo de 0,13 mm valia também para via e reprovava a via 0,2/0,45, que o próprio perfil
+  recomenda. Via e pad metalizado agora têm regras separadas.
+- "Pad a trilha" não pegava pad SMD e pegava via; agora vale para pad.
+- Furo acima de 6,3 mm não reprova mais: a fábrica fresa.
+- Removida a regra de ponte de máscara: nunca disparava (usava `silk_clearance`).
+
 ## [0.3.0] — 2026-10-28
 
 ### Adicionado

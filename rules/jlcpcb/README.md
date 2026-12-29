@@ -2,11 +2,16 @@
 
 Três perfis `.kicad_dru`, do mais seguro ao mais agressivo:
 
-| Arquivo | Quando usar |
-|---|---|
-| `jlcpcb-2layer-standard.kicad_dru` | Placa de 2 camadas, 1 oz. Padrão para quase tudo. |
-| `jlcpcb-4layer-standard.kicad_dru` | 4 camadas. Libera internas em 0.09 mm, mantém externas em 0.127 mm. |
-| `jlcpcb-limites-absolutos.kicad_dru` | Só quando o design não couber nos anteriores **e** você aceitar sobretaxa. |
+| Arquivo | Slug | Quando usar |
+|---|---|---|
+| `jlcpcb-2layer-standard.kicad_dru` | `2layer` | Placa de 2 camadas, 1 oz. Padrão para quase tudo. |
+| `jlcpcb-4layer-standard.kicad_dru` | `4layer`, `6layer` | Multicamada (4 e 6). A JLCPCB não publica número próprio para 6. |
+| `jlcpcb-limites-absolutos.kicad_dru` | `absoluto` | Só quando o design não couber nos anteriores **e** você aceitar sobretaxa. |
+
+Fontes usadas nas tabelas e nos comentários dos arquivos, lidas em **29/12/2026**:
+
+- **CAP**: [PCB Manufacturing & Assembly Capabilities](https://jlcpcb.com/capabilities/pcb-capabilities)
+- **CHG**: [In what cases will there be charged extra?](https://jlcpcb.com/help/article/in-what-cases-will-there-be-charged-extra)
 
 ## Como aplicar
 
@@ -22,70 +27,92 @@ kicad-cli pcb drc --severity-error --exit-code-violations placa.kicad_pcb
 
 ## A distinção que importa: capacidade ≠ preço de tabela
 
-A JLCPCB publica dois conjuntos de números que costumam ser confundidos:
+A JLCPCB publica a **capacidade de processo** (o que a fábrica consegue) e cobra
+extra por parte dela. Os perfis padrão ficam fora das faixas que as páginas listam
+como cobradas. Onde há "recomendado" e "mínimo" (anel de pad, furo PTH a trilha),
+usam o mínimo: é capacidade publicada, e as páginas **não dizem** se ele tem
+sobretaxa.
 
-1. **Capacidade de processo** — o que a fábrica consegue produzir.
-2. **Envelope sem sobretaxa** — o subconjunto que sai no preço anunciado.
+| Condição | Custo extra | Fonte, 29/12/2026 |
+|---|---|---|
+| Trilha ou espaço 3.0–3.5 mil, multicamada 4–8 camadas | +20% do pedido | CHG |
+| Trilha ou espaço 3.0–3.5 mil, 10+ camadas | +30% do pedido | CHG |
+| Furo de via de 0.1 ou 0.15 mm, com qualquer diâmetro | cobrado | CAP |
+| Furo de via de 0.2 ou 0.25 mm **e** diâmetro < 0.45 mm | cobrado | CAP |
 
-Passar o DRC contra a capacidade não garante o preço. Sobretaxas conhecidas:
+Por isso os perfis padrão travam a via em **0.2 / 0.45 mm**.
 
-| Condição | Custo extra |
-|---|---|
-| Trilha ou espaço 3.0–3.5 mil, multicamada 4–8 camadas | +20% do pedido |
-| Trilha ou espaço 3.0–3.5 mil, 10+ camadas | +30% do pedido |
-| Furo de via < 0.3 mm **e** diâmetro ≤ 0.4 mm | taxa de via pequena |
-| Trilha < 5 mil em 2 camadas | taxa de trilha fina |
+**As páginas divergem sobre o furo de 0.2 a 0.3 mm.** A CAP só cobra 0.2 e 0.25 mm
+com diâmetro < 0.45 mm; a CHG diz que furo pequeno custa mais "than that of standard
+holes (with a diameter of ≧ 0.3mm)". Para garantir o preço de tabela, use furo de
+0.3 mm ou confira a cotação.
 
-A pegadinha da via: **furo < 0.3 mm só é taxado se o diâmetro for ≤ 0.4 mm**.
-Por isso `0.2 mm furo / 0.45 mm diâmetro` é isento e `0.2 / 0.40` não é. Os
-perfis padrão travam em 0.2/0.45 exatamente por isso.
+A CHG não lista sobretaxa de trilha fina em 2 camadas (só em multicamada), por isso o
+perfil de 2 camadas passou de 0.127 para 0.10 mm. É ausência na página, não uma
+promessa de preço.
 
-## Capacidades de referência (1 oz salvo indicação)
+## Cuidado: o perfil vence o isolamento do projeto
 
-| Parâmetro | Valor |
-|---|---|
-| Trilha/espaço, 1–2 camadas | 0.10 / 0.10 mm |
-| Trilha/espaço, multicamada | 0.09 / 0.09 mm |
-| Trilha/espaço, 2 oz (2 camadas) | 0.16 / 0.16 mm |
-| Trilha/espaço, 2 oz (multicamada) | 0.15 / 0.15 mm |
-| Trilha/espaço, 4.5 oz | 0.30 / 0.30 mm |
-| Faixa de broca (multicamada) | 0.15 – 6.3 mm |
-| Faixa de broca (1 camada) | 0.30 – 6.3 mm |
-| Furo de via | mín 0.15 mm, preferencial 0.20 mm |
-| Diâmetro de via | mín 0.25 mm |
-| Anel anular PTH | ≥ 0.20 mm (1 oz), ≥ 0.254 mm (2 oz) |
-| Anel anular NPTH | ≥ 0.45 mm |
-| Camadas | 1 – 32 |
-| Espessura | 0.4 – 4.5 mm (padrão: 0.4/0.6/0.8/1.0/1.2/1.6/2.0) |
-| Cobre | 0.5 – 4.5 oz |
-| Tamanho máximo | 1020 × 600 mm (2 camadas); 656 × 586 mm (6+) |
-| Tamanho mínimo | 3 × 3 mm |
-| Ponte de máscara | 0.10 mm (1 oz, cores padrão) |
-| Silkscreen: linha / altura | ≥ 0.15 mm / ≥ 1.0 mm |
-| Folga de borda roteada | ≥ 0.2 mm |
-| Folga de V-cut | ≥ 0.4 mm |
-| Furo castellated | ≥ 0.5 mm |
-| Controle de impedância | ±10% (multicamada) |
+No KiCad, uma regra personalizada **substitui** o isolamento (clearance) da netclass,
+mesmo quando o da netclass é maior. Projeto com alta tensão ou isolamento próprio
+precisa de regra própria **depois** das regras da JLCPCB no `.kicad_dru`: a última que
+casa vence. O `validate` não tem esse problema: ele aplica o perfil numa cópia e
+mantém o que o DRC do projeto já acusou.
+
+## Valores dos perfis
+
+| Regra | 2 camadas | Multicamada | Absoluto | Fonte, 29/12/2026 |
+|---|---|---|---|---|
+| Trilha/espaço | 0.10 | 0.09 | 0.10 externas / 0.09 internas | CAP; CHG (0.09 mm > 3.5 mil) |
+| Furo / diâmetro de via | 0.2 / 0.45 | 0.2 / 0.45 | 0.15 / 0.25 | CAP |
+| Anel de via (por lado) | 0.05 | 0.05 | 0.05 | derivado, ver abaixo |
+| Anel de pad metalizado (por lado) | 0.18 | 0.15 | 0.18 | CAP |
+| Furo mínimo | 0.2 | 0.2 | 0.15 | CAP |
+| NPTH / castellated, furo mínimo | 0.5 | 0.5 | 0.5 | CAP |
+| Furo a furo: vias / pads | 0.2 / 0.45 | 0.2 / 0.45 | sem regra | CAP |
+| Furo a trilha: via / NPTH / PTH | 0.2 / 0.2 / 0.28 | 0.2 / 0.2 / 0.28 | sem regra | CAP (PTH: 0.35 recomendado) |
+| Furo a cobre interno: via / PTH | — | 0.2 / 0.3 | sem regra | CAP |
+| Pad SMD a pad SMD, redes diferentes | 0.15 | 0.15 | sem regra | CAP |
+| Pad a trilha | 0.1 | 0.1 | sem regra | CAP (1 oz) |
+| Silk: linha / altura de texto | 0.15 / 1.0 | 0.15 / 1.0 | 0.15 / 1.0 | CAP |
+| Silk a pad | 0.15 | 0.15 | sem regra | CAP |
+| Cobre à borda roteada (V-cut: 0.4, sem regra) | 0.2 | 0.2 | 0.2 | CAP |
+
+Valores em mm, cobre de 1 oz.
+
+A CAP não publica distância de furo entre **via e pad**; os perfis não têm regra para isso.
+
+Entre **pad com furo e via**, o KiCad mede os dois furos com o mesmo valor. Vale 0.2 (o
+do furo da via) nos dois sentidos, então o 0.3 do furo do pad não é conferido nesse par.
+
+## Outras capacidades (sem regra nos perfis)
+
+| Parâmetro | Valor | Fonte |
+|---|---|---|
+| Trilha/espaço, 2 oz | 0.16 (2 camadas) / 0.15 (multicamada) | CAP, 29/12/2026 |
+| Broca, 1 camada | 0.3–6.3 mm | CAP, 29/12/2026 |
+| Broca, 2 camadas ou mais | 0.15–6.3 mm; furo de 6.3 mm ou mais é fresado | CAP, 29/12/2026 |
+| Ponte de máscara, 1 oz | 0.10 mm (0.13 em preto e branco); o KiCad não tem regra personalizada para isso | CAP, 29/12/2026 |
+| Furo de via preferencial | 0.2 mm | CAP, 29/12/2026 |
+| Via preenchida e tampada | padrão em 6 camadas ou mais | CAP, 29/12/2026 |
 
 ## Sobre o anel anular
 
-A JLCPCB publica "anel anular PTH ≥ 0.20 mm". Esse número **não pode ser por
-lado**: a via que eles mesmos recomendam como isenta (furo 0.2 / diâmetro
-0.45) tem apenas `(0.45 − 0.20) / 2 = 0.125 mm` por lado. O KiCad interpreta
-`annular_width` por lado.
+São duas regras, porque são dois números diferentes (`annular_width` é por lado):
 
-Os perfis usam **0.13 mm por lado** (padrão) e **0.05 mm** (absoluto), valores
-derivados das vias publicadas, não copiados da tabela. Se você precisar apertar
-isso, confirme a base do número com a fábrica antes.
+- **Via:** a CAP pede diâmetro 0.1 mm maior que o furo (0.15 preferível), ou seja
+  `0.1 / 2 = 0.05 mm` por lado (derivado). O que evita a sobretaxa é o par
+  furo/diâmetro (0.2 / 0.45), não o anel: uma via 0.3 / 0.5 tem 0.10 e é isenta.
+- **Pad metalizado de componente** (CAP, PTH 1 oz): 2 camadas, recomendado 0.25,
+  mínimo absoluto 0.18; multicamada, recomendado 0.20, mínimo absoluto 0.15.
+  O perfil absoluto usa 0.18, e 0.10 nas trilhas externas, porque não sabe quantas
+  camadas a placa tem. Nesses dois pontos ele é mais rígido que o multicamada.
 
-## Fontes
+## Estrutura das regras
 
-- [PCB Manufacturing & Assembly Capabilities — JLCPCB](https://jlcpcb.com/capabilities/pcb-capabilities)
-- [In what cases will there be charged extra? — JLCPCB](https://jlcpcb.com/help/article/in-what-cases-will-there-be-charged-extra)
-- [PCB Design Rules and Guidelines — JLCPCB](https://jlcpcb.com/blog/pcb-pricing-breakdown)
-- [KiCad DRC rules for JLCPCB (gist darkxst)](https://gist.github.com/darkxst/f713268e5469645425eed40115fb8b49) — base da estrutura de regras
+- [KiCad DRC rules for JLCPCB (gist darkxst)](https://gist.github.com/darkxst/f713268e5469645425eed40115fb8b49) — base da estrutura
 - [MuratovAS/KiCad-DRC-Rules](https://github.com/MuratovAS/KiCad-DRC-Rules) — regras 4 camadas com PCBs de teste PASS/FAIL
 - [labtroll/KiCad-DesignRules](https://github.com/labtroll/KiCad-DesignRules)
 
-**Verificado em:** 12/08/2026. A JLCPCB muda capacidade e tabela de sobretaxa
+**Verificado em:** 29/12/2026. A JLCPCB muda capacidade e tabela de sobretaxa
 sem aviso — revalidar antes de um lote grande.

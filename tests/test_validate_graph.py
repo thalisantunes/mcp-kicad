@@ -28,6 +28,14 @@ def test_default_order_follows_stages_and_requires() -> None:
     assert order.index("sch.erc") < order.index("pcb.drc") < order.index("fab.rules")
 
 
+def test_fabrication_warnings_only_warn() -> None:
+    graph = build_graph()
+    for cid in ("pcb.thermal_holes", "pcb.copper_balance"):
+        spec = graph.by_id[cid]
+        assert (spec.stage, spec.gate) == ("S2", "warn")
+        assert spec.requires == graph.by_id["pcb.parity"].requires
+
+
 def test_cycle_is_rejected_with_mk_val_001() -> None:
     a = CheckSpec("a", "S0", ("b",))
     b = CheckSpec("b", "S0", ("a",))
@@ -106,7 +114,9 @@ def test_with_prerequisites_is_transitive() -> None:
 
 def test_resolve_accepts_stage_and_check_ids() -> None:
     graph = build_graph()
-    assert graph.resolve(["S2", "fab.rules"], flag="only") == {"pcb.drc", "pcb.parity", "fab.rules"}
+    assert graph.resolve(["S2", "fab.rules"], flag="only") == {
+        "pcb.drc", "pcb.parity", "pcb.thermal_holes", "pcb.copper_balance", "fab.rules",
+    }  # fmt: skip
     with pytest.raises(ValidateGraphInvalid, match="only"):
         graph.resolve(["xx"], flag="only")
 
