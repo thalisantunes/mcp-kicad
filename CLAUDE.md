@@ -7,6 +7,7 @@ MCP server para KiCad 10. Python, `uv`, layout `src/`.
 Definida no [ADR 0001](docs/adr/0001-ipc-api-mais-kicad-cli.md):
 
 - Operação que **lê ou escreve arquivo** → `kicad_cli.py` (subprocess `kicad-cli`).
+  Exceção (ADR 0001): `board.py` lê o `.kicad_pcb`, só leitura.
 - Operação que precisa do **estado da sessão aberta** do PCB Editor → `ipc.py` (`kipy`).
 - **Nunca** expor a mesma capacidade nos dois caminhos.
 

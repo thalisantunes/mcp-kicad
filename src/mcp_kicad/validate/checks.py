@@ -10,10 +10,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .. import kicad_cli
+from .. import board, kicad_cli
 from ..errors import KicadCliNotFound
 from ..fab import jlcpcb
-from . import board
 from .finding import Finding, from_kicad
 from .snapshot import Snapshot
 

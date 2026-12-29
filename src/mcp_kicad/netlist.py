@@ -27,7 +27,7 @@ def _value(node: list[Any], tag: str) -> str:
 
 
 def _short_name(net: str) -> str:
-    return net.rsplit("/", 1)[-1].replace("{slash}", "/")
+    return sexpr.unslash(net.rsplit("/", 1)[-1])
 
 
 def _read_netlist(text: str) -> tuple[dict[str, set[str]], dict[tuple[str, str], set[str]]]:

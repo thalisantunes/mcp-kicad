@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterator
 from itertools import pairwise
 
-from .. import sexpr
+from . import sexpr
 
 Node = list  # [nome, átomo | Node, ...]
 
@@ -78,13 +78,70 @@ def silk_owners(board: Node) -> dict[str, bool]:
     return owners
 
 
+# --- posição de montagem -----------------------------------------------------
+
+
+def _is_soldered(pad: Node) -> bool:
+    """Tem cobre, não é NPTH e, se furado, tem anel (size > drill) e abertura na máscara."""
+    layers = _layers(pad)
+    if pad[2:3] == ["np_thru_hole"] or not any(x.endswith(".Cu") for x in layers):
+        return False
+    if pad[2:3] != ["thru_hole"]:
+        return True
+    size, drill = _nums(child(pad, "size")), _nums(child(pad, "drill"))  # drill oval: (w, h)
+    if size and drill and size[0] <= drill[0] and size[-1] <= drill[-1]:
+        return False  # pino-guia sem anel
+    return any(x.endswith(".Mask") for x in layers)  # coberto pela máscara = via térmica
+
+
+def _soldered_pads(footprint: Node) -> list[Node]:
+    return [pad for pad in children(footprint, "pad") if _is_soldered(pad)]
+
+
+def has_custom_pad(footprint: Node) -> bool:
+    """Há pad soldado `custom`? Nele o `at` é a âncora, não o centro do cobre."""
+    return any(pad[3:4] == ["custom"] for pad in _soldered_pads(footprint))
+
+
+def soldered_centre(footprint: Node) -> tuple[float, float] | None:
+    """Centro da caixa (nos eixos do footprint) dos centros dos pads soldados, em coordenadas
+    da placa.
+
+    `None` se não houver pad soldado ou se algum for `custom`. O `at` do pad é relativo ao
+    footprint e gira com ele (Y para baixo, ângulo anti-horário). Em B.Cu o arquivo já guarda as
+    coordenadas locais espelhadas.
+    """
+    points = [_xy(pad, "at") for pad in _soldered_pads(footprint)]
+    if not points or has_custom_pad(footprint):
+        return None
+    x, y = ((min(axis) + max(axis)) / 2 for axis in zip(*points, strict=True))
+    theta = math.radians(_angle(footprint))
+    cos, sin = math.cos(theta), math.sin(theta)
+    x0, y0 = _xy(footprint, "at")
+    return x0 + x * cos + y * sin, y0 - x * sin + y * cos
+
+
+def placements(
+    board: Node,
+) -> Iterator[tuple[str, tuple[float, float], tuple[float, float] | None, bool]]:
+    """(referência, origem, centro dos pads soldados, tem pad custom) de cada footprint."""
+    for footprint in children(board, "footprint"):
+        yield (
+            _reference(footprint),
+            _xy(footprint, "at"),
+            soldered_centre(footprint),
+            has_custom_pad(footprint),
+        )
+
+
 # --- furos sob pad SMD -------------------------------------------------------
 
 
 def _reference(footprint: Node) -> str:
-    for prop in children(footprint, "property"):
-        if prop[1:2] == ["Reference"] and len(prop) > 2:
-            return prop[2]
+    # `property` no KiCad 8+; `fp_text reference` no 6 e 7
+    for node in children(footprint, "property", "fp_text"):
+        if node[1:2] in (["Reference"], ["reference"]) and len(node) > 2:
+            return sexpr.unslash(node[2])
     return "?"
 
 

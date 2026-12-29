@@ -9,8 +9,10 @@ fora do CI (`-m "not integration"`). Sempre trabalham numa cópia do demo.
 
 from __future__ import annotations
 
+import cmath
 import csv
 import json
+import math
 import re
 import zipfile
 from pathlib import Path
@@ -72,6 +74,73 @@ def test_cpl_positions_fall_inside_the_gerber_outline(demo_project, tmp_path) ->
         or not (ymin - margin <= float(row["Mid Y"]) <= ymax + margin)
     ]
     assert outside == []
+
+
+# --- CPL no centro dos pads, conferido contra o IPC-D-356 do próprio KiCad ----
+
+
+def _ipcd356_centres(
+    pcb: Path, out: Path, angles: dict[str, float]
+) -> dict[str, tuple[float, float]]:
+    """ref → centro da caixa dos pads nos eixos do footprint (mm, sinal do Gerber).
+
+    Pads lidos do IPC-D-356; `angles` é o ângulo de cada footprint.
+    """
+    kicad_cli.run(["pcb", "export", "ipcd356", "--output", str(out), str(pcb)])
+    text = out.read_text(encoding="utf-8")
+    assert "UNITS CUST 0" in text  # unidade de 0,0001 pol, assumida abaixo
+    pads: dict[str, list[tuple[float, float]]] = {}
+    for line in re.findall(r"^3[12]7.*$", text, re.MULTILINE):
+        x, y = re.search(r"X([+-]\d+)Y([+-]\d+)", line).groups()
+        pads.setdefault(line[20:26].strip(), []).append((int(x) * 0.00254, int(y) * 0.00254))
+    centres = {}
+    for ref, points in pads.items():
+        # com Y para cima (Gerber) o ângulo anti-horário é o usual: gira de volta, mede, devolve
+        turn = cmath.rect(1, math.radians(angles[ref]))
+        local = [complex(*p) / turn for p in points]
+        xs, ys = [p.real for p in local], [p.imag for p in local]
+        centre = complex((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2) * turn
+        centres[ref] = (centre.real, centre.imag)
+    return centres
+
+
+def test_cpl_pad_centre_matches_kicad_on_both_sides(tmp_path, monkeypatch) -> None:
+    def footprint(ref: str, side: str, at: str) -> str:
+        pads = "".join(
+            f'(pad "{n}" smd rect (at {xy}) (size 1 1) (layers "{side}.Cu" "{side}.Mask"))'
+            for n, xy in enumerate(("0 0", "4 0", "4 -3"), 1)  # assimétrico nos dois eixos
+        )
+        return (
+            f'(footprint "T:X" (layer "{side}.Cu") (at {at})'
+            f' (property "Reference" "{ref}" (at 0 0) (layer "{side}.SilkS")) {pads})'
+        )
+
+    pcb = tmp_path / "flip.kicad_pcb"
+    pcb.write_text(
+        '(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")'
+        ' (general (thickness 1.6))'
+        ' (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (5 "F.SilkS" user) (7 "B.SilkS" user)'
+        ' (1 "F.Mask" user) (3 "B.Mask" user) (25 "Edge.Cuts" user)) (net 0 "")'
+        f' {footprint("F1", "F", "30 40 37")} {footprint("B1", "B", "60 40 37")}'
+        f' {footprint("B2", "B", "90 40 -90")})',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))  # sem tabela de rotação
+
+    result = jlcpcb.export_cpl(pcb, tmp_path / "cpl.csv")
+
+    angles = {"F1": 37, "B1": 37, "B2": -90}
+    expected = _ipcd356_centres(pcb, tmp_path / "board.d356", angles)
+    rows = _read_csv(tmp_path / "cpl.csv")
+    assert {r["Designator"]: r["Layer"] for r in rows} == {
+        "F1": "top",
+        "B1": "bottom",
+        "B2": "bottom",
+    }
+    for row in rows:
+        mid = (float(row["Mid X"]), float(row["Mid Y"]))
+        assert mid == pytest.approx(expected[row["Designator"]], abs=0.005)
+    assert len(result["position_adjusted"]) == 3
 
 
 # --- F2: o pacote JLC pode ser gerado de novo no mesmo diretório -------------

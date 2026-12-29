@@ -131,7 +131,7 @@ O projeto sob validação não é confiável: um `.mcp-kicad/validate.json` num 
 - **Guarda de `.mcp-kicad` simbólico vale também na CLI**: sem `--out`, `.mcp-kicad` e `.mcp-kicad/validate` simbólicos
   são recusados (`MK-VAL-004`) sempre, independente de `restrict_out`.
 - **Avisos de fabricação em S2** (29/12/2026): `pcb.thermal_holes` e `pcb.copper_balance`, com os mesmos `requires`
-  de `pcb.parity` e `gate: warn`; só emitem P3. O `.kicad_pcb` é lido por `validate/board.py`.
+  de `pcb.parity` e `gate: warn`; só emitem P3. O `.kicad_pcb` é lido por `board.py`.
 - **Rebaixamento para P3** (29/12/2026): serigrafia de footprint (`pcb.drc` e `fab.rules`) e texto de silk pequeno
   (`fab.rules`). Vale mesmo quando o DRC reporta `error`: as regras do perfil saem como `error` por padrão,
   e serigrafia não impede a placa de funcionar.

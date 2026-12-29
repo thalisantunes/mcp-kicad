@@ -7,6 +7,7 @@ de fabricação. Números e tabela de sobretaxa: rules/jlcpcb/README.md.
 from __future__ import annotations
 
 import csv
+import math
 import os
 import shutil
 import tempfile
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .. import board as pcb_file
 from .. import kicad_cli
 from ..errors import (
     InvalidPath,
@@ -343,24 +345,49 @@ def export_bom(sch: str | Path, out_csv: str | Path) -> dict[str, Any]:
     return result
 
 
+_ADJUSTED_LIMIT = 50
+
+
+def _find_placement(
+    placements: list[tuple[str, tuple[float, float], tuple[float, float] | None, bool]],
+    designator: str,
+    pos_x: float,
+    pos_y: float,
+) -> tuple[tuple[float, float] | None, bool] | None:
+    """(centro no quadro do CPL ou `None`, tem pad custom); `None` se não achou o footprint.
+
+    Casa por referência E origem (o board tem Y para baixo, o pos sai invertido): referência
+    repetida não pode confundir.
+    """
+    for reference, (x, y), centre, custom in placements:
+        if reference == designator and math.dist((x, -y), (pos_x, pos_y)) <= 0.01:
+            return None if centre is None else (centre[0], -centre[1]), custom
+    return None
+
+
 def export_cpl(pcb: str | Path, out_csv: str | Path) -> dict[str, Any]:
-    """Gera CPL (posições de montagem) com a correção de rotação da JLCPCB aplicada.
+    """Gera CPL (posições de montagem) no centro dos pads, com a rotação da JLCPCB corrigida.
 
     Colunas de saída: `Designator,Mid X,Mid Y,Rotation,Layer`, em origem
     ABSOLUTA, a mesma dos Gerbers e do drill do pacote (jlcpcb_export_fab_package).
+    `Mid X`/`Mid Y` são o centro da caixa formada pelos centros dos pads soldados (ver
+    board.soldered_centre), lidos do `.kicad_pcb`, e não a origem do footprint que o
+    `kicad-cli` entrega. Não contam NPTH, abertura só de pasta, furo sem anel (pino-guia) e
+    furo coberto pela máscara (via térmica). Footprint sem pad soldado mantém a origem. Com
+    pad `custom` soldado também mantém, e vem um `warning` com os designators. Se não for
+    achado no arquivo (referência + origem), mantém a posição do `kicad-cli` e vem `warning`.
+    `position_adjusted` traz os 50 maiores deslocamentos (de 0,01 mm para cima), do maior para
+    o menor; `position_adjusted_total` conta todos.
+
     A correção de rotação depende da tabela baixada por rotations.fetch_table() (tool
     jlcpcb_fetch_rotations). Se ela não estiver em cache, o CPL ainda é
     gerado — sem NENHUMA correção — mas o retorno vem com `warning` explícito:
     silêncio aqui vira placa montada com componentes girados errado.
 
-    A tabela também traz offset X/Y para algumas linhas (ex:
-    `USB_C_Receptacle_HRO...`, `PinHeader_2x05...`). **O offset NÃO é
-    aplicado** — só a rotação. Motivo: o offset da tabela foi calibrado pelo
-    `kicad-jlcpcb-tools` sobre o centro da bounding box dos pads, e este
-    módulo usa a origem do footprint (o que o `kicad-cli` entrega, ver
-    docs/rotacoes-cpl.md) — não há confirmação de que os dois valores usam a
-    mesma convenção, e deslocar um componente com base em palpite é pior que
-    não deslocar. Quando um footprint casa com uma correção que tem offset,
+    A tabela também traz offset X/Y para algumas linhas. **O offset NÃO é
+    aplicado** — só a rotação. Motivo: a posição gravada é o centro dos pads,
+    e somar o offset poderia contar o mesmo deslocamento duas vezes (ver
+    docs/rotacoes-cpl.md). Quando um footprint casa com uma correção que tem offset,
     o designator entra em `corrections_applied` com `offset_pendente`
     preenchido, e o retorno vem com `warning` nomeando quem precisa de
     conferência manual de posição antes da montagem.
@@ -398,7 +425,13 @@ def export_cpl(pcb: str | Path, out_csv: str | Path) -> dict[str, Any]:
     finally:
         raw.unlink(missing_ok=True)
 
+    placements = list(
+        pcb_file.placements(pcb_file.parse(board.read_text(encoding="utf-8")))
+    )
     applied: list[dict[str, Any]] = []
+    adjusted: list[dict[str, Any]] = []
+    not_found: list[str] = []
+    custom_pads: list[str] = []
     offset_pending: list[str] = []
     out_rows: list[dict[str, str]] = []
     for row in rows:
@@ -416,6 +449,25 @@ def export_cpl(pcb: str | Path, out_csv: str | Path) -> dict[str, Any]:
         pos_y = _parse_float(
             row["PosY"], designator=designator, column="PosY", source="jlcpcb_export_cpl"
         )
+
+        match = _find_placement(placements, designator, pos_x, pos_y)
+        centre, custom = match or (None, False)
+        if match is None:
+            not_found.append(designator)
+        elif custom:
+            custom_pads.append(designator)
+        if centre is not None:
+            shift = math.dist((pos_x, pos_y), centre)
+            if shift >= 0.01:
+                adjusted.append(
+                    {
+                        "designator": designator,
+                        "mid_original": [round(pos_x, 4), round(pos_y, 4)],
+                        "mid_corrigido": [round(centre[0], 4), round(centre[1], 4)],
+                        "deslocamento_mm": round(shift, 4),
+                    }
+                )
+                pos_x, pos_y = centre
 
         correction = rotations.find_correction(package, table) if table else None
         rot_corrected = rotations.corrected_rotation(rot_original, side, correction)
@@ -445,12 +497,29 @@ def export_cpl(pcb: str | Path, out_csv: str | Path) -> dict[str, Any]:
             }
         )
 
+    if not_found:
+        warnings.append(
+            "footprint não encontrado no .kicad_pcb (referência + origem) para "
+            + ", ".join(not_found)
+            + " — Mid X/Mid Y ficou como o kicad-cli informou. Confira antes de "
+            "mandar para montagem."
+        )
+
+    if custom_pads:
+        warnings.append(
+            "pad custom (o `at` dele não é o centro do cobre) em "
+            + ", ".join(custom_pads)
+            + " — Mid X/Mid Y é a origem do footprint. Confira na prévia da montagem "
+            "antes de pedir."
+        )
+
     if offset_pending:
         warnings.append(
             "offset de posição da tabela NÃO foi aplicado para "
             + ", ".join(offset_pending)
-            + " — só a rotação foi corrigida. Confira Mid X/Mid Y manualmente "
-            "antes de mandar para montagem (ver docs/rotacoes-cpl.md)."
+            + " — só a rotação foi corrigida. Somar o offset ao centro dos pads "
+            "poderia contar duas vezes. Confira na prévia da montagem antes de pedir "
+            "(ver docs/rotacoes-cpl.md)."
         )
 
     header = ["Designator", "Mid X", "Mid Y", "Rotation", "Layer"]
@@ -463,6 +532,10 @@ def export_cpl(pcb: str | Path, out_csv: str | Path) -> dict[str, Any]:
         "path": str(dest),
         "rows": len(out_rows),
         "corrections_applied": applied,
+        "position_adjusted": sorted(adjusted, key=lambda e: -e["deslocamento_mm"])[
+            :_ADJUSTED_LIMIT
+        ],
+        "position_adjusted_total": len(adjusted),
     }
     if warnings:
         result["warning"] = " ".join(warnings)

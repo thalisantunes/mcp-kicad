@@ -253,10 +253,14 @@ def jlcpcb_export_cpl(pcb_path: str, out_csv: str) -> dict[str, Any]:
     """Gera o CPL (posições de montagem) da JLCPCB a partir do PCB.
 
     Colunas: `Designator,Mid X,Mid Y,Rotation,Layer`, em origem absoluta (a mesma
-    dos Gerbers do pacote). Aplica a correção de rotação por encapsulamento
-    (SOT-23, DFN, QFN...) usando a tabela baixada por jlcpcb_fetch_rotations. Se a
-    tabela não estiver em cache, o CPL sai SEM correção nenhuma e o retorno vem com
-    `warning` explícito — rode jlcpcb_fetch_rotations antes de mandar para a fábrica.
+    dos Gerbers do pacote). `Mid X`/`Mid Y` são o centro dos pads soldados, não a
+    origem do footprint; footprint com pad `custom` mantém a origem e é citado no
+    `warning`. `position_adjusted` traz os 50 maiores deslocamentos e
+    `position_adjusted_total` a contagem — confira a prévia da montagem antes de pedir.
+    Aplica a correção de rotação por encapsulamento (SOT-23, DFN, QFN...) usando a
+    tabela baixada por jlcpcb_fetch_rotations. Se a tabela não estiver em cache, o CPL
+    sai SEM correção nenhuma e o retorno vem com `warning` explícito — rode
+    jlcpcb_fetch_rotations antes de mandar para a fábrica.
     `corrections_applied` no retorno é o antes/depois por designator, para auditoria.
     """
     return _guard(jlcpcb.export_cpl, pcb_path, out_csv)
