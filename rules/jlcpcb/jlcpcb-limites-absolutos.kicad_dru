@@ -7,81 +7,96 @@
 #     de tabela. Use apenas quando o design não couber no perfil padrão e
 #     você aceitar o custo extra.
 #
-# Sobretaxas conhecidas ao operar nesta faixa:
-#   - trilha/espaço 3.0-3.5 mil em multicamada: +20% (4-8 camadas),
+# Sobretaxas nesta faixa:
+#   - trilha/espaço em 3.0-3.5 mil, multicamada (CHG): +20% (4-8 camadas),
 #     +30% (10+ camadas) sobre o valor do pedido
-#   - furo de via < 0.3 mm com diâmetro <= 0.4 mm: taxa de via pequena
-#   - trilha fina em 2 camadas (< 5 mil): taxa de trilha fina
+#   - furo de via pequeno ou diâmetro pequeno (CAP, ver "Vias" abaixo)
 #
-# Assume 1 oz (35 µm). Cobre pesado sobe todos os mínimos de trilha.
+# Assume 1 oz. Cobre pesado sobe todos os mínimos de trilha.
 #
-# Fontes e data de verificação: rules/jlcpcb/README.md
+# Fontes (números e derivações marcados um a um; tabela em rules/jlcpcb/README.md):
+#   CAP = https://jlcpcb.com/capabilities/pcb-capabilities (lida em 29/12/2026)
+#   CHG = https://jlcpcb.com/help/article/in-what-cases-will-there-be-charged-extra (lida em 29/12/2026)
 
 # --- Trilhas ---------------------------------------------------------------
-# 1 oz: 0.10 mm em 1-2 camadas, 0.09 mm em multicamada.
+# CAP: 0.10 mm em 1-2 camadas, 0.09 mm em multicamada (1 oz).
 
 (rule "JLC ABS: largura mínima de trilha (externas)"
+	# CAP, 29/12/2026
 	(constraint track_width (min 0.1mm))
 	(layer outer)
 	(condition "A.Type == 'track'"))
 
 (rule "JLC ABS: espaçamento mínimo entre trilhas (externas)"
+	# CAP, 29/12/2026
 	(constraint clearance (min 0.1mm))
 	(layer outer)
 	(condition "A.Type == 'track' && B.Type == A.Type"))
 
 (rule "JLC ABS: largura mínima de trilha (internas)"
+	# CAP, 29/12/2026
 	(constraint track_width (min 0.09mm))
 	(layer inner)
 	(condition "A.Type == 'track'"))
 
 (rule "JLC ABS: espaçamento mínimo entre trilhas (internas)"
+	# CAP, 29/12/2026
 	(constraint clearance (min 0.09mm))
 	(layer inner)
 	(condition "A.Type == 'track' && B.Type == A.Type"))
 
 # --- Vias ------------------------------------------------------------------
-# Furo mínimo 0.15 mm (multicamada), diâmetro mínimo 0.25 mm.
-# Preferencial da fábrica: furo 0.2 mm.
+# CAP: furo 0.15 mm / diâmetro 0.25 mm (preferencial da fábrica: furo 0.2 mm).
 
 (rule "JLC ABS: furo mínimo de via"
+	# CAP, 29/12/2026
 	(constraint hole_size (min 0.15mm))
 	(condition "A.Type == 'via'"))
 
 (rule "JLC ABS: diâmetro mínimo de via"
+	# CAP, 29/12/2026
 	(constraint via_diameter (min 0.25mm))
 	(condition "A.Type == 'via'"))
 
-# (0.25 - 0.15) / 2 = 0.05 mm por lado. Extremamente apertado.
-(rule "JLC ABS: anel anular mínimo (por lado, derivado)"
+(rule "JLC ABS: anel anular mínimo de via (por lado, derivado)"
+	# derivado: CAP pede diâmetro 0.1 mm maior que o furo (0.15 preferível); 0.1 / 2 = 0.05
 	(constraint annular_width (min 0.05mm))
-	(condition "A.isPlated()"))
+	(condition "A.Type == 'via'"))
+
+(rule "JLC ABS: anel anular mínimo de pad metalizado (por lado)"
+	# CAP, 29/12/2026 (PTH 1 oz 2 camadas: recomendado 0.25, mínimo absoluto 0.18); vale o de 2 camadas, o perfil não sabe quantas a placa tem
+	(constraint annular_width (min 0.18mm))
+	(condition "A.Type == 'pad' && A.isPlated()"))
 
 # --- Furos -----------------------------------------------------------------
-# Faixa de broca: 0.15-6.3 mm em multicamada, 0.3-6.3 mm em 1 camada.
 
 (rule "JLC ABS: furo mecânico (faixa fabricável)"
+	# CAP, 29/12/2026
 	(constraint hole_size (min 0.15mm) (max 6.3mm)))
 
 (rule "JLC ABS: furo mínimo não metalizado (NPTH)"
-	(constraint hole_size (min 0.45mm))
+	# CAP, 29/12/2026
+	(constraint hole_size (min 0.5mm))
 	(condition "A.Type == 'pad' && !A.isPlated()"))
 
 (rule "JLC ABS: furo mínimo castellated"
+	# CAP, 29/12/2026
 	(constraint hole_size (min 0.5mm))
 	(condition "A.Type == 'pad' && A.Fabrication_Property == 'Castellated pad'"))
 
 # --- Silkscreen ------------------------------------------------------------
-# Estes são limites de legibilidade, não há tier "grátis" mais frouxo.
 
 (rule "JLC ABS: texto mínimo de silkscreen"
+	# CAP, 29/12/2026
 	(constraint text_thickness (min 0.15mm))
+	# CAP, 29/12/2026
 	(constraint text_height (min 1mm))
 	(layer "?.Silkscreen"))
 
 # --- Contorno da placa -----------------------------------------------------
-# Borda roteada: 0.2 mm. V-cut exige 0.4 mm (não coberto por esta regra).
+# CAP: borda roteada >= 0.2 mm; V-cut >= 0.4 mm (não coberto por esta regra).
 
 (rule "JLC ABS: cobre ao contorno da placa (borda roteada)"
+	# CAP, 29/12/2026
 	(constraint edge_clearance (min 0.2mm))
 	(condition "A.Type == 'track' || A.Type == 'pad' || A.Type == 'via'"))

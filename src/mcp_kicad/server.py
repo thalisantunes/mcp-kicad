@@ -11,9 +11,9 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import __version__, ipc, kicad_cli
+from . import __version__, ipc, kicad_cli, netlist
 from .errors import InternalError, McpKicadError
-from .fab import jlcpcb, rotations
+from .fab import jlcpcb, parts, rotations
 from .validate import run_validate
 
 # mcp>=2.0: MCPServer substituiu FastMCP (era mcp.server.fastmcp.FastMCP).
@@ -91,6 +91,22 @@ def sch_erc(
     )
 
 
+@mcp.tool()
+def sch_check_connections(sch_path: str, expected_csv: str) -> dict[str, Any]:
+    """Confere as ligações do .kicad_sch contra um CSV `ref,pin,net` (UTF-8, com cabeçalho).
+
+    `net` vazio significa que o pino deve estar sem ligação. O nome casa exato; sem "/"
+    no esperado, casa também o nome sem o caminho hierárquico ("/sensor/SDA" = "SDA"),
+    desde que não seja ambíguo.
+
+    Retorno: `ok`, `checked`, `missing` (peça/pino inexistente ou sem ligação), `wrong`
+    (esperado × `found`; `swapped_with` quando dois pinos estão trocados entre si),
+    `extra` (pino ligado, de peça citada, fora do CSV; não reprova) e `totals`. Cada
+    lista traz até 50 itens.
+    """
+    return _guard(netlist.check_connections, sch_path, expected_csv)
+
+
 # --- Export (arquivo → kicad-cli) ------------------------------------------
 
 
@@ -133,6 +149,44 @@ def sch_export_bom(sch_path: str, out_csv: str) -> dict[str, Any]:
 def sch_export_netlist(sch_path: str, out_path: str) -> dict[str, Any]:
     """Exporta netlist do esquemático."""
     return _guard(lambda: {"path": str(kicad_cli.sch_export_netlist(sch_path, out_path))})
+
+
+@mcp.tool()
+def sch_export_svg(sch_path: str, outdir: str) -> dict[str, Any]:
+    """Exporta o esquemático em SVG, um arquivo por folha.
+
+    `files` lista só os SVGs gerados nesta execução.
+    """
+    return _guard(
+        lambda: {"files": [str(p) for p in kicad_cli.sch_export_svg(sch_path, outdir)]}
+    )
+
+
+@mcp.tool()
+def pcb_render(
+    pcb_path: str,
+    out_path: str,
+    side: str = "top",
+    width: int = 1600,
+    height: int = 900,
+    quality: str = "basic",
+    rotate: str | None = None,
+) -> dict[str, Any]:
+    """Renderiza a placa em 3D para .png/.jpg/.jpeg.
+
+    `side`: top, bottom, left, right, front ou back. `quality`: basic ou high. `width` e
+    `height` de 1 a 8192. `rotate` "X,Y,Z" (ex.: "-45,0,45") gira a placa e liga a
+    perspectiva.
+    """
+    return _guard(
+        lambda: {
+            "path": str(
+                kicad_cli.pcb_render(
+                    pcb_path, out_path, side, width, height, quality=quality, rotate=rotate
+                )
+            )
+        }
+    )
 
 
 # --- JLCPCB ----------------------------------------------------------------
@@ -214,6 +268,22 @@ def jlcpcb_fetch_rotations(force: bool = False) -> dict[str, Any]:
     Rode antes de jlcpcb_export_cpl para que a correção seja aplicada.
     """
     return _guard(lambda: {"path": str(rotations.fetch_table(force=force))})
+
+
+@mcp.tool()
+def jlcpcb_check_bom(bom_csv: str, boards: int = 1, refresh: bool = False) -> dict[str, Any]:
+    """Estoque e preço, na JLCPCB, dos códigos LCSC do CSV de jlcpcb_export_bom.
+
+    Acessa a internet: um pedido por código à API do site, pública e não documentada,
+    sem login, carrinho ou pedido de compra. Respostas ficam 24 h em cache
+    (`refresh=True` ignora). `boards` multiplica a quantidade.
+
+    Retorno: `parts` (needed, stock, enough, type Basic/Preferred/Extended,
+    unit_price_usd, line_total_usd, designators, checked_at...), `missing_lcsc`,
+    `not_found`, `invalid`, `errors`, `total_usd` (só o que tem preço), `counts` e
+    `source`.
+    """
+    return _guard(parts.check_bom, bom_csv, boards=boards, refresh=refresh)
 
 
 # --- Validação por estágios (ADR 0002) -------------------------------------

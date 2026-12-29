@@ -50,7 +50,7 @@ def test_report_files_and_schema(fake_project, tmp_path) -> None:
     suite = ET.parse(junit).getroot()
     assert suite.get("failures") == "1" and suite.get("tests") == str(len(DEFAULT_CHECKS))
     assert {c.get("name") for c in suite.iter("testcase")} >= {"sch.erc", "pcb.drc"}
-    assert len(list(suite.iter("skipped"))) == 4
+    assert len(list(suite.iter("skipped"))) == 6
 
     latest = tmp_path / "o" / "latest"
     assert latest.resolve() == d.resolve()

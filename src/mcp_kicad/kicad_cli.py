@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .errors import InvalidPath, KicadCliFailed, KicadCliNotFound
+from .errors import InvalidInput, InvalidPath, KicadCliFailed, KicadCliNotFound
 
 # Timeout generoso: export de Gerber em placa grande passa de 30s com folga.
 DEFAULT_TIMEOUT_S = 300
@@ -479,4 +479,71 @@ def pcb_export_step(
     if subst_models:
         args.append("--subst-models")
     run([*args, "--output", str(dest), str(board)])
+    return dest
+
+
+# --- Imagens ---------------------------------------------------------------
+
+_SIDES = ("top", "bottom", "left", "right", "front", "back")
+_QUALITIES = ("basic", "high")
+_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg")
+_MAX_PIXELS = 8192
+_ROTATE = re.compile(r"-?[0-9]+(\.[0-9]+)?(,-?[0-9]+(\.[0-9]+)?){2}")
+
+
+def sch_export_svg(sch: str | Path, outdir: str | Path) -> list[Path]:
+    """Exporta o esquemático em SVG, um por folha; devolve os arquivos desta execução.
+
+    O export vai para um subdiretório novo, então SVGs que já estavam em `outdir` não
+    entram na lista (os de mesmo nome são substituídos).
+    """
+    schematic = _require(sch, ".kicad_sch")
+    dest = Path(outdir).expanduser().resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".svg-", dir=dest) as tmp:
+        run(["sch", "export", "svg", "--output", tmp, str(schematic)])
+        produced = sorted(Path(tmp).glob("*.svg"))
+        if not produced:
+            raise KicadCliFailed(f"nenhum SVG gerado de {schematic.name}", returncode=0)
+        for svg in produced:
+            os.replace(svg, dest / svg.name)
+    return [dest / svg.name for svg in produced]
+
+
+def pcb_render(
+    pcb: str | Path,
+    out_path: str | Path,
+    side: str = "top",
+    width: int = 1600,
+    height: int = 900,
+    quality: str = "basic",
+    rotate: str | None = None,
+) -> Path:
+    """Renderiza a placa em 3D (PNG ou JPEG). `rotate` "X,Y,Z" liga a perspectiva."""
+    board = _require(pcb, ".kicad_pcb")
+    dest = Path(out_path).expanduser().resolve()
+    if dest.suffix.lower() not in _IMAGE_SUFFIXES or dest == board:
+        raise InvalidPath(f"out_path deve ser um .png/.jpg/.jpeg diferente da entrada: {dest}")
+    if side not in _SIDES:
+        raise InvalidInput(f"side inválido: {side!r}. Use um de: {', '.join(_SIDES)}")
+    if quality not in _QUALITIES:
+        raise InvalidInput(f"quality inválida: {quality!r}. Use um de: {', '.join(_QUALITIES)}")
+    if not (1 <= width <= _MAX_PIXELS and 1 <= height <= _MAX_PIXELS):
+        raise InvalidInput(f"width e height devem estar entre 1 e {_MAX_PIXELS}")
+    if rotate is not None and not _ROTATE.fullmatch(rotate):
+        raise InvalidInput(f'rotate deve ser "X,Y,Z" com três números: {rotate!r}')
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # Renderiza num diretório novo: um arquivo antigo em `dest` não passa por sucesso.
+    with tempfile.TemporaryDirectory(prefix=".render-", dir=dest.parent) as tmp:
+        partial = Path(tmp) / dest.name
+        args = ["pcb", "render", "--output", str(partial), "--side", side]
+        args += ["--width", str(width), "--height", str(height), "--quality", quality]
+        if rotate is not None:
+            # Separado do valor: o kicad-cli 10 recusa `--rotate=-45,0,45`.
+            args += ["--perspective", "--rotate", rotate]
+        run([*args, str(board)])
+        if not partial.is_file():
+            raise KicadCliFailed(f"render não gerou a imagem de {board.name}", returncode=0)
+        os.replace(partial, dest)
     return dest

@@ -17,7 +17,7 @@ Duas camadas de transporte, por decisão de arquitetura ([ADR 0001](docs/adr/000
 
 Nada de bindings SWIG do `pcbnew`: elas são **removidas no KiCad 11**.
 
-**Status:** 17 tools (a 17ª é `validate`). As de arquivo (DRC, ERC, export), os perfis JLCPCB e o
+**Status:** 21 tools. As de arquivo (DRC, ERC, export), os perfis JLCPCB e o
 BOM/CPL com correção de rotação estão implementados e **verificados contra o
 KiCad 10.0.5**, nos testes de integração que rodam nos demos `cm5_minima` e
 `complex_hierarchy`. A camada IPC tem só `board_summary` e ainda não foi
@@ -166,7 +166,7 @@ socket que foi tentado.
 | `MCP_KICAD_CLI` | Caminho do `kicad-cli` (com espaço, sem precisar de aspas) ou um comando completo, como o do Flatpak. Vence o PATH. | PATH, depois `/Applications/KiCad/KiCad.app/...`, `~/Applications/KiCad/KiCad.app/...`, `C:\Program Files\KiCad\10.0\bin\kicad-cli.exe` e Flatpak |
 | `KICAD_API_SOCKET` | Socket da IPC, por exemplo `ipc:///tmp/kicad/api-1234.sock`. O prefixo `ipc://` é acrescentado se faltar. | o socket padrão do kipy: `ipc:///tmp/kicad/api.sock` no macOS e no Linux (Windows e Flatpak usam outro) |
 | `KICAD_API_TOKEN` | Token da sessão da IPC. O KiCad injeta em plugins que ele mesmo lança; fora disso quase nunca é preciso. | vazio |
-| `XDG_CACHE_HOME` | Base do cache da tabela de rotação do CPL, em `$XDG_CACHE_HOME/mcp-kicad/`. | `~/.cache` |
+| `XDG_CACHE_HOME` | Base do cache da tabela de rotação do CPL e das consultas de peças, em `$XDG_CACHE_HOME/mcp-kicad/`. | `~/.cache` |
 
 ## Tools
 
@@ -185,6 +185,7 @@ do stderr dele.
 |---|---|
 | `pcb_drc` | DRC no `.kicad_pcb`. Devolve um **resumo**: `violations`, `by_severity`, `first` (até 20, erros primeiro), `unconnected_items`, `schematic_parity`, `coordinate_units` e `report_path`, o JSON completo do KiCad. Sem `report_path` informado, o JSON vai para um diretório temporário, nunca ao lado do projeto; ele fica lá depois do DRC (e é removido se o DRC falhar). O `report_path` que você passar precisa terminar em `.json`. Usa o `.kicad_dru` do projeto. |
 | `sch_erc` | ERC no `.kicad_sch`, no mesmo formato de resumo, com a folha (`sheet`) de cada item. |
+| `sch_check_connections` | Compara o esquemático com uma lista esperada, um CSV `ref,pin,net`, e devolve o que falta (`missing`), o que está em outra rede (`wrong`, com `swapped_with` quando dois pinos estão trocados entre si) e o que sobra nas peças citadas (`extra`, que sozinho não reprova). Rede vazia no CSV = o pino deve estar sem ligação. |
 
 ### Export (arquivo → `kicad-cli`)
 | Tool | O que faz |
@@ -194,6 +195,8 @@ do stderr dele.
 | `pcb_export_step` | STEP do board. Com `subst_models` (padrão) os componentes com modelo VRML entram pelo STEP de mesmo nome. Ver [Fluxo gabinete](#fluxo-gabinete). |
 | `sch_export_bom` | BOM CSV (formato genérico do KiCad). |
 | `sch_export_netlist` | Netlist. |
+| `sch_export_svg` | Esquemático em SVG, um arquivo por folha. |
+| `pcb_render` | Imagem 3D da placa em PNG ou JPEG. `side` escolhe a face; `rotate` ("X,Y,Z", em graus) dá a vista em perspectiva. O KiCad cria um `.kicad_prl` ao lado da placa se ele não existir. |
 
 ### JLCPCB
 | Tool | O que faz |
@@ -203,12 +206,21 @@ do stderr dele.
 | `jlcpcb_apply_rules` | Grava o perfil como `<projeto>.kicad_dru` e **sobrescreve** o existente. O original vai para `.kicad_dru.bak` na primeira vez e esse `.bak` nunca é sobrescrito; `backup_preexistente: true` no retorno avisa quando ele já existia. |
 | `jlcpcb_export_fab_package` | Gerber + Excellon zipados no layout de upload da JLC, em origem absoluta. Pode rodar de novo no mesmo diretório; o zip anterior só é trocado se a execução terminar bem. |
 | `jlcpcb_export_bom` | BOM de SMT assembly, colunas `Designator,Footprint,Quantity,Value,LCSC Part #`. Só agrupa componentes com o mesmo Value, Footprint e LCSC, então códigos diferentes nunca se juntam. Itens com o mesmo Value e Footprint **sem** LCSC compartilham uma linha, separada dos que têm código; `missing_lcsc` conta linhas, não componentes. |
+| `jlcpcb_check_bom` | Lê o CSV do `jlcpcb_export_bom` e devolve, por código LCSC, estoque, preço na faixa da quantidade pedida (`boards`) e tipo (Basic, Preferred, Extended). Ver [Consulta de peças](#consulta-de-peças). |
 | `jlcpcb_export_cpl` | CPL com correção de rotação por encapsulamento, em origem absoluta. Ver [`docs/rotacoes-cpl.md`](docs/rotacoes-cpl.md). |
 | `jlcpcb_fetch_rotations` | Baixa a tabela de correção de rotação (GPL-3.0, não embarcada, fixa num commit) para o cache local. |
 
 Gerber, drill e CPL do pacote usam a **mesma origem, a absoluta** (a aux origin
 do board é ignorada de propósito), para que as posições do CPL caiam sobre os
 Gerbers. Detalhes em [`docs/rotacoes-cpl.md`](docs/rotacoes-cpl.md).
+
+### Consulta de peças
+
+`jlcpcb_check_bom` **acessa a internet**: um pedido por código LCSC, um de cada vez,
+à API de busca que o próprio site da JLCPCB usa. Ela é pública e sem login, mas **não
+documentada**: pode mudar ou sair do ar. Só o código da peça é enviado; não há
+carrinho, pedido nem envio de arquivo. A resposta fica 24 h em
+`$XDG_CACHE_HOME/mcp-kicad/parts/`; `refresh=true` consulta de novo.
 
 ### Validação por estágios
 | Tool | O que faz |
@@ -245,7 +257,7 @@ uv run mcp-kicad validate projeto.kicad_pro --only S2,fab.gerbers --json
 |---|---|---|
 | S0 intake | `intake.tools` (kicad-cli >= 10), `intake.files` | tudo |
 | S1 esquema | `sch.erc` | S2+ |
-| S2 placa | `pcb.drc` (com o `.kicad_dru` do projeto), `pcb.parity` | S3+ |
+| S2 placa | `pcb.drc` (com o `.kicad_dru` do projeto), `pcb.parity`; só aviso: `pcb.thermal_holes`, `pcb.copper_balance` | S3+ |
 | S3 fabricação | `fab.rules`: DRC com o perfil JLCPCB aplicado numa **cópia** (só conta o que o perfil acrescenta) | S4 |
 | S4 saída | `fab.gerbers`: exporta Gerber/drill e confere camadas e furação | n/a |
 | S5 revisão | plugins opcionais (`review.*`); sem plugin, fica `SKIPPED` | n/a |
@@ -254,6 +266,15 @@ uv run mcp-kicad validate projeto.kicad_pro --only S2,fab.gerbers --json
 qualquer confiança. P0 = não funciona ou a fábrica rejeita; P1 = risco de
 confiabilidade/montagem; P2 = um revisor apontaria; P3 = acabamento. Do KiCad:
 `error` vira P0, `warning` vira P1 (DRC) ou P2 (ERC), exclusões são ignoradas.
+
+**Só aviso (P3, nunca reprova):**
+
+- serigrafia que vem de footprint de biblioteca (a desenhada na placa continua valendo);
+- texto de serigrafia abaixo do mínimo da JLCPCB (1,0 mm de altura, 0,15 mm de traço), em `fab.rules`;
+- `pcb.thermal_holes`: pad com furo de até 0,5 mm dentro de pad SMD do mesmo footprint. O furo
+  pode ficar aberto e drenar a solda; via no lugar do pad resolve;
+- `pcb.copper_balance`: camada interna com menos de 30 % de cobre entre vizinhas acima de 60 %.
+  Os limites são heurística deste projeto, não da fábrica.
 
 **Gate:** `stage` termina o estágio que reprovou e para; `full` roda tudo que não
 depende de um check reprovado; `strict` para na primeira reprovação.
@@ -330,17 +351,17 @@ que a config do USUÁRIO declara.
 
 ## Regras JLCPCB
 
-Três perfis em [`rules/jlcpcb/`](rules/jlcpcb/):
+Perfis em [`rules/jlcpcb/`](rules/jlcpcb/):
 
 | Perfil | Uso |
 |---|---|
 | `2layer` | 2 camadas, 1 oz. Default. |
-| `4layer` | 4 camadas: internas 0.09 mm, externas 0.127 mm. |
+| `4layer`, `6layer` | Multicamada: 0.09 mm. A JLCPCB não publica número próprio para 6 camadas. |
 | `absoluto` | Limites físicos da fábrica — **com sobretaxa**. |
 
 Os perfis padrão ficam dentro do envelope **sem sobretaxa**, que é mais estreito
 que a capacidade anunciada. A pegadinha principal: a JLCPCB cobra extra por via
-com furo < 0.3 mm **e** diâmetro ≤ 0.4 mm — então `0.2/0.45` é grátis e
+com furo de 0.2 ou 0.25 mm **e** diâmetro < 0.45 mm — então `0.2/0.45` é grátis e
 `0.2/0.40` não é. Tabela completa de sobretaxas e a derivação do anel anular em
 [`rules/jlcpcb/README.md`](rules/jlcpcb/README.md).
 
@@ -374,6 +395,7 @@ KiCad; pulam sozinhos quando o `kicad-cli` não existe.
 ## Roadmap
 
 - [x] BOM/CPL no formato JLCPCB, com correção de rotação de footprint (ver [`docs/rotacoes-cpl.md`](docs/rotacoes-cpl.md)). Resolução automática de código LCSC (busca por MPN) ainda não implementada — hoje depende do valor já vir preenchido no esquemático.
+- [x] Estoque, preço e tipo de cada código LCSC da BOM (`jlcpcb_check_bom`).
 - [ ] Mutação de board via IPC (mover footprint, editar stackup)
 - [ ] Testes com projeto KiCad de fixture
 - [ ] Checagem de DFM além do DRC (densidade, acessibilidade de teste)
