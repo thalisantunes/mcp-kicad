@@ -3,6 +3,23 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Adicionado
+
+- Seeed Studio (Seeed Fusion) como segundo fornecedor: perfis `seeed-2layer` e `seeed-4layer`
+  (`rules/seeed/`, capacidade da fábrica, 1 oz) e tools `seeed_list_profiles`, `seeed_show_rules`,
+  `seeed_apply_rules`, `seeed_export_fab_package`, `seeed_export_bom` e `seeed_export_cpl`.
+  O CPL sai só com SMT (atributo do footprint; through-hole e sem atributo vêm em `left_out`) e sem correção de rotação;
+  Mid X/Mid Y é a origem do footprint, não o centro da peça.
+- `validate`: `fab_profile` aceita `seeed-2layer` e `seeed-4layer`; o padrão continua JLCPCB.
+
+### Corrigido
+
+- `validate`: com o `.kicad_dru` do projeto vazio ou só com comentário, o KiCad descartava também o
+  perfil da fábrica, e o `fab.rules` passava sem checar nada. Com erro de sintaxe no arquivo do
+  projeto isso ainda acontece.
+
 ## [0.3.0] — 2026-10-28
 
 ### Adicionado

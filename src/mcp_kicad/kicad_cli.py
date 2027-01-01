@@ -436,6 +436,7 @@ def pcb_export_pos(
     out_csv: str | Path,
     *,
     exclude_dnp: bool = True,
+    smd_only: bool = False,
 ) -> Path:
     """Exporta posições de componentes (placement) em CSV (uso: fab/jlcpcb.py).
 
@@ -454,6 +455,8 @@ def pcb_export_pos(
     args = ["pcb", "export", "pos", "--format", "csv", "--units", "mm", "--output", str(dest)]
     if exclude_dnp:
         args.append("--exclude-dnp")
+    if smd_only:
+        args.append("--smd-only")
     args.append(str(board))
     run(args)
     return dest

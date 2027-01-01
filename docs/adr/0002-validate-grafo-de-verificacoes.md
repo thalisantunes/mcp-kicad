@@ -16,7 +16,7 @@ Princípios que a decisão precisa respeitar:
 - **Modelo opcional.** Revisões por LLM (Claude, Qwen local via Ollama, ou nenhum) entram como plugins que leem o
   mesmo snapshot e devolvem achados no mesmo schema; o grafo funciona sem nenhum deles.
 - Regras existentes do repo: arquivo → `kicad_cli.py`, sessão viva → `ipc.py`; erros `MK-<área>-<n>`; números de
-  fabricação só com fonte em `rules/jlcpcb/README.md`.
+  fabricação só com fonte em `rules/<fábrica>/README.md`.
 
 ## Decisão
 
@@ -29,7 +29,7 @@ Princípios que a decisão precisa respeitar:
    | S0 intake | `intake.tools` (kicad-cli presente e versão ≥ 10), `intake.files` (pro/sch/pcb existem) | local | tudo |
    | S1 esquema | `sch.erc` | `kicad-cli sch erc --format json` | S2+ |
    | S2 placa | `pcb.drc` (inclui `.kicad_dru` do projeto), `pcb.parity` (paridade esquema/placa do próprio DRC) | `kicad-cli pcb drc --format json` | S3+ |
-   | S3 fabricação | `fab.rules` (DRC com o perfil JLCPCB escolhido aplicado em **cópia temporária**, nunca no projeto) | `fab/jlcpcb.py` + DRC | S4 |
+   | S3 fabricação | `fab.rules` (DRC com o perfil de fábrica escolhido, JLCPCB ou Seeed, aplicado em **cópia temporária**, nunca no projeto) | `fab/jlcpcb.py` ou `fab/seeed.py` + DRC | S4 |
    | S4 saída | `fab.gerbers` (export para pasta temporária e checagem de camadas/drill presentes) | `kicad-cli pcb export` | — |
    | S5 revisão | `review.*` (plugins de agente, opcionais, um por preocupação: alimentação, decoupling, conectores, DFM) | plugin local | — |
 

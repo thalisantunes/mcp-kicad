@@ -11,6 +11,7 @@ import tomllib
 from pathlib import Path
 
 import mcp_kicad
+from mcp_kicad.fab import jlcpcb, seeed
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,3 +46,12 @@ def test_dependencies_have_an_upper_bound() -> None:
 
     assert "mcp>=2.0.0,<3" in dependencies
     assert "kicad-python>=0.7.1,<1" in dependencies
+
+
+def test_wheel_ships_the_rules_of_every_vendor() -> None:
+    wheel = _pyproject()["tool"]["hatch"]["build"]["targets"]["wheel"]
+
+    assert wheel["force-include"] == {"rules": "mcp_kicad/_rules"}
+    for name, module in (("jlcpcb", jlcpcb), ("seeed", seeed)):
+        for profile in module.PROFILES.values():
+            assert (ROOT / "rules" / name / profile.filename).is_file()

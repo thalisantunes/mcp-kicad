@@ -1,5 +1,5 @@
-"""Perfis de fabricação. Hoje só JLCPCB — ver docs/research-fabricantes.md."""
+"""Perfis de fabricação: JLCPCB e Seeed Fusion — ver docs/research-fabricantes.md."""
 
-from . import jlcpcb
+from . import jlcpcb, seeed
 
-__all__ = ["jlcpcb"]
+__all__ = ["jlcpcb", "seeed"]

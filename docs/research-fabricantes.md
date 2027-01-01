@@ -1,11 +1,11 @@
 # Fabricantes de PCB — levantamento
 
-**Data:** 12/08/2026 · **Decisão tomada:** só JLCPCB tem regras no repo por ora.
+**Data:** 12/08/2026, atualizado em 01/01/2027 · **Decisão tomada:** JLCPCB e Seeed Fusion têm regras no repo.
 
 ## Escolha
 
-JLCPCB é a única com perfis `.kicad_dru` implementados (`rules/jlcpcb/`).
-Os outros ficam documentados aqui como plano B — quando um design não couber
+JLCPCB (`rules/jlcpcb/`, o padrão) e Seeed Fusion (`rules/seeed/`) têm perfis
+`.kicad_dru` implementados. Os outros ficam documentados aqui como plano B — quando um design não couber
 no envelope da JLC ou precisar de material especial.
 
 ## Comparativo
@@ -40,7 +40,14 @@ que a JLC não lista, ou quando a JLC simplesmente recusou o design.
 Preço turnkey inclui sourcing + SMT + AOI. Serviço Rev0 permite self-quote
 online sem troca de e-mails.
 
-### Elecrow / Seeed Fusion — não avaliados a fundo
+### Seeed Fusion — segundo fornecedor
+
+Avaliada em 01/01/2027 pelas páginas oficiais (wiki e portal de suporte); os
+números e as fontes estão em [`rules/seeed/README.md`](../rules/seeed/README.md).
+Os perfis são de capacidade da fábrica. O que a Seeed não publica está na seção
+"Sem fonte" do mesmo arquivo.
+
+### Elecrow — não avaliada a fundo
 
 Menores. Úteis em flex/rígido-flex e lotes pequenos com stencil. Dados públicos
 de capacidade são mais escassos — regras `.kicad_dru` sairiam aproximadas, o que

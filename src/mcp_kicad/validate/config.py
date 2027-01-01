@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ValidateGraphInvalid
-from ..fab import jlcpcb
+from .checks import FAB_PROFILES
 from .graph import DEFAULT_CHECKS, CheckSpec, Graph
 
 CONFIG_RELPATH = Path(".mcp-kicad") / "validate.json"
@@ -81,9 +81,9 @@ def load_project_config(project_dir: Path) -> dict[str, Any]:
             f"Permitido: {sorted(_PROJECT_KEYS)}"
         )
     profile = data.get("fab_profile")
-    if profile is not None and not (isinstance(profile, str) and profile in jlcpcb.PROFILES):
+    if profile is not None and not (isinstance(profile, str) and profile in FAB_PROFILES):
         raise ValidateGraphInvalid(
-            f"{path}: fab_profile {profile!r} desconhecido (use {', '.join(jlcpcb.PROFILES)})"
+            f"{path}: fab_profile {profile!r} desconhecido (use {', '.join(FAB_PROFILES)})"
         )
     until, skip = data.get("until"), data.get("skip")
     if until is not None and not isinstance(until, str):

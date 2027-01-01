@@ -1,0 +1,94 @@
+(version 1)
+
+# Seeed Studio (Seeed Fusion) — 2 camadas, FR-4, 1 oz, serviço padrão
+#
+# Perfil de CAPACIDADE da fábrica, NÃO um envelope "sem sobretaxa": a Seeed não
+# publica tabela de sobretaxas, então passar neste DRC não garante o preço.
+#
+# Fontes e data de verificação de cada número: rules/seeed/README.md
+#
+# O KiCad usa a ÚLTIMA regra que casa, separadamente para min e max: as gerais vêm antes das
+# específicas, e uma regra só com min herda o max da anterior.
+
+# --- Trilhas ---------------------------------------------------------------
+
+(rule "Seeed 2L: largura mínima de trilha"
+	(constraint track_width (min 0.1016mm)))
+
+# Só age se a placa tiver camadas internas (este perfil aplicado por engano numa placa de 4).
+(rule "Seeed 2L: largura mínima de trilha (internas)"
+	(constraint track_width (min 0.1524mm))
+	(layer inner))
+
+# Zona fica de fora: a regra venceria o clearance dela, e o plano chegaria a 0.1016 mm da trilha.
+# Teardrop conta como trilha para o KiCad e segue esta regra.
+(rule "Seeed 2L: espaçamento mínimo de trilha"
+	(constraint clearance (min 0.1016mm))
+	(condition "A.Type == 'track' && B.Type != 'zone'"))
+
+# --- Vias e anel anular ----------------------------------------------------
+
+(rule "Seeed 2L: anel anular mínimo de via"
+	(constraint annular_width (min 0.1mm))
+	(condition "A.Type == 'via'"))
+
+(rule "Seeed 2L: anel anular mínimo de PTH"
+	(constraint annular_width (min 0.152mm))
+	(condition "A.Type == 'pad' && A.isPlated()"))
+
+# --- Furos -----------------------------------------------------------------
+
+(rule "Seeed 2L: furo mínimo de via"
+	(constraint hole_size (min 0.2mm))
+	(condition "A.Type == 'via'"))
+
+# Só furo redondo: a Seeed não publica comprimento máximo de slot.
+(rule "Seeed 2L: furo PTH (faixa fabricável)"
+	(constraint hole_size (min 0.2mm) (max 5.8mm))
+	(condition "A.Type == 'pad' && A.isPlated() && A.Hole_Size_X == A.Hole_Size_Y"))
+
+# Sem máximo: NPTH maior que 6.3 mm é fresado.
+(rule "Seeed 2L: furo mínimo NPTH"
+	(constraint hole_size (min 0.2mm))
+	(condition "A.Type == 'pad' && A.Pad_Type == 'NPTH, mechanical'"))
+
+# Slots: o lado menor e o maior do furo diferem.
+(rule "Seeed 2L: slot metalizado"
+	(constraint hole_size (min 0.65mm))
+	(condition "A.Type == 'pad' && A.isPlated() && A.Hole_Size_X != A.Hole_Size_Y"))
+
+(rule "Seeed 2L: slot não metalizado"
+	(constraint hole_size (min 0.8mm))
+	(condition "A.Type == 'pad' && A.Pad_Type == 'NPTH, mechanical' && A.Hole_Size_X != A.Hole_Size_Y"))
+
+(rule "Seeed 2L: furo mínimo castellated"
+	(constraint hole_size (min 0.5mm))
+	(condition "A.Type == 'pad' && A.Fabrication_Property == 'Castellated pad'"))
+
+(rule "Seeed 2L: furo a furo entre vias"
+	(constraint hole_to_hole (min 0.3mm))
+	(condition "A.Type == 'via' && B.Type == 'via'"))
+
+(rule "Seeed 2L: furo a furo entre PTH"
+	(constraint hole_to_hole (min 0.45mm))
+	(condition "A.Type == 'pad' && B.Type == 'pad' && A.isPlated() && B.isPlated()"))
+
+# --- Silkscreen ------------------------------------------------------------
+# A ponte de máscara não vira regra: as duas fontes da Seeed divergem.
+
+# ?.SilkS é o nome canônico. Com o apelido, renomear as duas serigrafias faz o KiCad descartar o arquivo inteiro.
+(rule "Seeed 2L: texto mínimo de silkscreen"
+	(constraint text_thickness (min 0.1016mm))
+	(constraint text_height (min 0.5842mm))
+	(layer "?.SilkS"))
+
+(rule "Seeed 2L: silkscreen a pad"
+	(constraint silk_clearance (min 0.1524mm))
+	(condition "A.Type == 'pad' && (B.Type == 'text' || B.Type == 'graphic')"))
+
+# --- Contorno da placa -----------------------------------------------------
+
+# Zona fica de fora pelo mesmo motivo do espaçamento, inclusive no par com slot NPTH oblongo.
+(rule "Seeed 2L: cobre ao contorno da placa"
+	(constraint edge_clearance (min 0.3mm))
+	(condition "(A.Type == 'track' || A.Type == 'via' || A.Type == 'pad') && B.Type != 'zone'"))

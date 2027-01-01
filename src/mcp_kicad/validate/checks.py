@@ -11,11 +11,19 @@ from typing import Any
 
 from .. import kicad_cli
 from ..errors import KicadCliNotFound
-from ..fab import jlcpcb
+from ..fab import jlcpcb, seeed
 from .finding import Finding, from_kicad
 from .snapshot import Snapshot
 
 MIN_KICAD_MAJOR = 10
+SEEED_PREFIX = "seeed-"
+FAB_PROFILES = (*jlcpcb.PROFILES, *(SEEED_PREFIX + slug for slug in seeed.PROFILES))
+
+
+def fab_rules_text(profile: str) -> str:
+    if profile.startswith(SEEED_PREFIX):
+        return seeed.rules_text(profile.removeprefix(SEEED_PREFIX))
+    return jlcpcb.rules_text(profile)
 
 
 @dataclass
@@ -156,17 +164,18 @@ def _key(v: dict[str, Any]) -> tuple:
 
 
 def fab_rules(ctx: Context) -> CheckOutput:
-    """DRC com o perfil JLCPCB numa CÓPIA do snapshot; só conta o que o perfil acrescenta.
+    """DRC com o perfil da fábrica numa CÓPIA do snapshot; só conta o que o perfil acrescenta.
 
     O perfil é ANEXADO ao `.kicad_dru` do projeto (sem o segundo `(version 1)`), então as regras
     do projeto continuam valendo e o diff contra o baseline mostra só o que o perfil acrescenta.
     """
     clone = ctx.snapshot.clone("fab-rules")
     pcb = clone / ctx.pcb.relative_to(ctx.snapshot.root)
-    dru, rules = pcb.with_suffix(".kicad_dru"), jlcpcb.rules_text(ctx.fab_profile)
+    dru, rules = pcb.with_suffix(".kicad_dru"), fab_rules_text(ctx.fab_profile)
     if dru.is_file():
-        rules = re.sub(r"(?m)^\s*\(version\s+\d+\)", "", rules)
+        # sem o cabeçalho (arquivo vazio ou só comentário) o KiCad descarta todas as regras, calado
         rules = dru.read_text(encoding="utf-8") + "\n" + rules
+        rules = "(version 1)\n" + re.sub(r"(?m)^\s*\(version\s+\d+\)", "", rules)
     dru.write_text(rules, encoding="utf-8")
     out = ctx.check_dir("fab.rules") / "drc.json"
     report = kicad_cli.drc_report(pcb, out, parity=False)

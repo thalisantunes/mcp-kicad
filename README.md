@@ -6,7 +6,7 @@
 > O nome `mcp-kicad` no PyPI pertence a [daedalus/mcp-kicad](https://github.com/daedalus/mcp-kicad),
 > um projeto diferente. O módulo importável continua `mcp_kicad`.
 
-MCP server para KiCad 10, com as regras de fabricação da JLCPCB embutidas.
+MCP server para KiCad 10, com as regras de fabricação da JLCPCB e da Seeed Fusion embutidas.
 
 Duas camadas de transporte, por decisão de arquitetura ([ADR 0001](docs/adr/0001-ipc-api-mais-kicad-cli.md)):
 
@@ -17,11 +17,12 @@ Duas camadas de transporte, por decisão de arquitetura ([ADR 0001](docs/adr/000
 
 Nada de bindings SWIG do `pcbnew`: elas são **removidas no KiCad 11**.
 
-**Status:** 17 tools (a 17ª é `validate`). As de arquivo (DRC, ERC, export), os perfis JLCPCB e o
+**Status:** 23 tools. As de arquivo (DRC, ERC, export), os perfis JLCPCB e o
 BOM/CPL com correção de rotação estão implementados e **verificados contra o
 KiCad 10.0.5**, nos testes de integração que rodam nos demos `cm5_minima` e
 `complex_hierarchy`. A camada IPC tem só `board_summary` e ainda não foi
 exercitada com um KiCad vivo — ver [probe do nightly](docs/probe-nightly-10.99.md).
+Os perfis e exports da Seeed foram testados com o KiCad 10.0.9.
 
 ## Instalar o KiCad
 
@@ -210,6 +211,20 @@ Gerber, drill e CPL do pacote usam a **mesma origem, a absoluta** (a aux origin
 do board é ignorada de propósito), para que as posições do CPL caiam sobre os
 Gerbers. Detalhes em [`docs/rotacoes-cpl.md`](docs/rotacoes-cpl.md).
 
+### Seeed Studio (Seeed Fusion)
+| Tool | O que faz |
+|---|---|
+| `seeed_list_profiles` | Perfis `2layer` e `4layer`. |
+| `seeed_show_rules` | Conteúdo de um perfil, sem escrever nada. |
+| `seeed_apply_rules` | Como `jlcpcb_apply_rules`: grava `<projeto>.kicad_dru`, com o mesmo backup `.bak`. As regras substituem limites mais rígidos de netclass/board: rode `validate` ou `pcb_drc` **antes** de aplicar (o perfil da JLCPCB faz o mesmo). |
+| `seeed_export_fab_package` | Gerber (`GTL`, `GBL`, `GL2`, `GL3`, `GTS`, `GBS`, `GTO`, `GBO`, `GKO`) e Excellon `.TXT` em `seeed-gerbers.zip`, por padrão em `<projeto>/production/seeed`. |
+| `seeed_export_bom` | CSV `Designator,MPN/Seeed SKU,Qty,Link`. O código vem de `Seeed SKU`, `MPN`, `Mpn`, `mpn`, `Manufacturer_Part_Number` ou `Manufacturer Part Number`; `missing_mpn` conta linhas sem código, que a Seeed não aceita. DNP fica de fora. |
+| `seeed_export_cpl` | CSV `Designator,Mid X,Mid Y,Rotation,Layer`, mm, origem absoluta, **só SMT** (pelo atributo do footprint) e **sem correção de rotação**: confira antes de pedir. `left_out` lista through-hole e footprint sem atributo, que pode ser SMT (DNP e *Exclude from position files* não são listados). Mid X/Mid Y é a origem do footprint, não o centro da peça. |
+
+Os perfis são de **capacidade** da fábrica: a Seeed não publica tabela de
+sobretaxas. Fontes, datas e o que não tem fonte em
+[`rules/seeed/README.md`](rules/seeed/README.md).
+
 ### Validação por estágios
 | Tool | O que faz |
 |---|---|
@@ -246,7 +261,7 @@ uv run mcp-kicad validate projeto.kicad_pro --only S2,fab.gerbers --json
 | S0 intake | `intake.tools` (kicad-cli >= 10), `intake.files` | tudo |
 | S1 esquema | `sch.erc` | S2+ |
 | S2 placa | `pcb.drc` (com o `.kicad_dru` do projeto), `pcb.parity` | S3+ |
-| S3 fabricação | `fab.rules`: DRC com o perfil JLCPCB aplicado numa **cópia** (só conta o que o perfil acrescenta) | S4 |
+| S3 fabricação | `fab.rules`: DRC com o perfil da fábrica (`fab_profile`) aplicado numa **cópia** (só conta o que o perfil acrescenta). Se o `.kicad_dru` do projeto tiver erro de sintaxe, o KiCad descarta todas as regras sem avisar e o check passa | S4 |
 | S4 saída | `fab.gerbers`: exporta Gerber/drill e confere camadas e furação | n/a |
 | S5 revisão | plugins opcionais (`review.*`); sem plugin, fica `SKIPPED` | n/a |
 
@@ -309,6 +324,9 @@ YAML (o PyYAML não é dependência).
   ```json
   {"fab_profile": "4layer", "until": "S4"}
   ```
+
+  `fab_profile` aceita os perfis JLCPCB (`2layer`, o padrão, `4layer`,
+  `absoluto`) e os da Seeed (`seeed-2layer`, `seeed-4layer`).
 
 Todo override aceito aparece em `report.json` (`overrides`) e no `REPORT.md`. Ciclo,
 dependência de estágio posterior ou id inválido também dão `MK-VAL-001`.
@@ -388,6 +406,7 @@ KiCad; pulam sozinhos quando o `kicad-cli` não existe.
 - [Levantamento de integrações KiCad ↔ LLM](docs/research-integracoes.md)
 - [Levantamento de fabricantes](docs/research-fabricantes.md)
 - [Regras JLCPCB](rules/jlcpcb/README.md)
+- [Regras Seeed Fusion](rules/seeed/README.md)
 
 ## Licença
 
