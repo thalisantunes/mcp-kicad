@@ -26,12 +26,13 @@ levantam `UnsupportedByVersion` com a orientação certa. Não implemente por ci
 
 ## Números de fabricação
 
-Nunca inventar valor de capacidade. Todo número em `rules/jlcpcb/*.kicad_dru`
-precisa de fonte em `rules/jlcpcb/README.md`, com data de verificação.
+Nunca inventar valor de capacidade. Todo número em `rules/<fábrica>/*.kicad_dru`
+precisa de fonte em `rules/<fábrica>/README.md`, com data de verificação.
 
 Distinção que o projeto inteiro depende: **capacidade da fábrica ≠ envelope sem
-sobretaxa**. Os perfis `2layer` e `4layer` ficam no envelope isento; o perfil
-`absoluto` é capacidade com sobretaxa e diz isso no cabeçalho do arquivo.
+sobretaxa**. Nos perfis da JLCPCB, `2layer` e `4layer` ficam no envelope isento e
+`absoluto` é capacidade com sobretaxa (diz isso no cabeçalho do arquivo); os da
+Seeed são perfis de capacidade.
 
 Valores derivados (o anel anular, por exemplo) devem estar marcados como
 derivados, com a conta no comentário.

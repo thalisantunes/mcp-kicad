@@ -13,7 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from . import __version__, ipc, kicad_cli
 from .errors import InternalError, McpKicadError
-from .fab import jlcpcb, rotations
+from .fab import jlcpcb, rotations, seeed
 from .validate import run_validate
 
 # mcp>=2.0: MCPServer substituiu FastMCP (era mcp.server.fastmcp.FastMCP).
@@ -59,7 +59,7 @@ def pcb_drc(
 
     Por padrão só erros. `all_severities=True` inclui warnings e exclusões.
     Usa as custom rules do projeto (.kicad_dru) — aplique um perfil com
-    jlcpcb_apply_rules antes, se quiser validar contra a fábrica.
+    jlcpcb_apply_rules ou seeed_apply_rules antes, se quiser validar contra a fábrica.
 
     Retorno: `violations` (total), `by_severity`, `first` (até 20 itens com type,
     severity, description e pos; erros primeiro), `unconnected_items`,
@@ -216,6 +216,71 @@ def jlcpcb_fetch_rotations(force: bool = False) -> dict[str, Any]:
     return _guard(lambda: {"path": str(rotations.fetch_table(force=force))})
 
 
+# --- Seeed Studio ----------------------------------------------------------
+
+
+@mcp.tool()
+def seeed_list_profiles() -> dict[str, Any]:
+    """Perfis de design rules da Seeed Fusion (capacidade da fábrica, sem promessa de preço)."""
+    return {"profiles": seeed.list_profiles(), "default": seeed.DEFAULT_PROFILE}
+
+
+@mcp.tool()
+def seeed_apply_rules(pcb_path: str, profile: str = seeed.DEFAULT_PROFILE) -> dict[str, Any]:
+    """Grava o perfil Seeed como <projeto>.kicad_dru ao lado do .kicad_pcb.
+
+    ATENÇÃO: sobrescreve custom rules existentes do projeto. O original vai para
+    .kicad_dru.bak na primeira vez e esse .bak nunca é sobrescrito
+    (`backup_preexistente: true` avisa que ele já existia).
+
+    As custom rules substituem limites mais rígidos de netclass/board, que deixam
+    de ser cobrados: rode validate ou pcb_drc ANTES de aplicar (o `warning` do
+    retorno repete isto).
+    """
+    return _guard(seeed.apply_rules, pcb_path, profile)
+
+
+@mcp.tool()
+def seeed_show_rules(profile: str = seeed.DEFAULT_PROFILE) -> dict[str, Any]:
+    """Conteúdo de um perfil Seeed, sem escrever nada."""
+    return _guard(lambda: {"profile": profile, "rules": seeed.rules_text(profile)})
+
+
+@mcp.tool()
+def seeed_export_fab_package(pcb_path: str, outdir: str | None = None) -> dict[str, Any]:
+    """Gera Gerber + Excellon com as extensões da Seeed em `seeed-gerbers.zip`.
+
+    Saída padrão: `<projeto>/production/seeed`. Não inclui BOM/CPL — use
+    seeed_export_bom e seeed_export_cpl. Origem absoluta, a mesma do CPL.
+    """
+    return _guard(seeed.export_fab_package, pcb_path, outdir)
+
+
+@mcp.tool()
+def seeed_export_bom(sch_path: str, out_csv: str) -> dict[str, Any]:
+    """Gera o BOM de montagem da Seeed: `Designator,MPN/Seeed SKU,Qty,Link`.
+
+    O código vem da primeira não-vazia entre os campos "Seeed SKU", "MPN", "Mpn", "mpn",
+    "Manufacturer_Part_Number" e "Manufacturer Part Number"; o link, do campo
+    "Link". DNP fica de fora. `missing_mpn` conta linhas sem código, que a Seeed
+    não aceita.
+    """
+    return _guard(seeed.export_bom, sch_path, out_csv)
+
+
+@mcp.tool()
+def seeed_export_cpl(pcb_path: str, out_csv: str) -> dict[str, Any]:
+    """Gera o CPL `Designator,Mid X,Mid Y,Rotation,Layer` (mm, origem absoluta) para a Seeed.
+
+    Só SMT, pelo atributo do footprint: through-hole e footprints sem atributo
+    ficam de fora e vêm em `left_out` (confira se algum é SMT). SEM correção de rotação: a Seeed não
+    publica regra. Confira a rotação, fiduciais e test points antes de pedir a
+    montagem e informe à Seeed a unidade (mm) e a origem (absoluta). Mid X/Mid Y
+    é a origem do footprint, não o centro da peça: confira origens deslocadas.
+    """
+    return _guard(seeed.export_cpl, pcb_path, out_csv)
+
+
 # --- Validação por estágios (ADR 0002) -------------------------------------
 
 
@@ -232,7 +297,8 @@ def validate(
     """Valida o projeto KiCad por estágios e devolve um veredito único.
 
     `project` é o .kicad_pro. Estágios: S0 intake, S1 esquema (ERC), S2 placa (DRC e
-    paridade), S3 fabricação (DRC com o perfil JLCPCB, numa cópia), S4 saída (Gerber e
+    paridade), S3 fabricação (DRC com o perfil da fábrica, numa cópia; JLCPCB por padrão,
+    ou `fab_profile` "seeed-2layer"/"seeed-4layer" na config do projeto), S4 saída (Gerber e
     drill), S5 revisão (plugins locais opcionais). Roda sobre uma cópia temporária: o
     projeto nunca é alterado (só `.mcp-kicad/validate/` recebe as saídas).
 

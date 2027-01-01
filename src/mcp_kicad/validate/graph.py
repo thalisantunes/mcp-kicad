@@ -82,7 +82,7 @@ DEFAULT_CHECKS: tuple[CheckSpec, ...] = (
     _b("sch.erc", "S1", _INTAKE, "ERC do esquemático"),
     _b("pcb.drc", "S2", (*_INTAKE, "sch.erc"), "DRC da placa (inclui .kicad_dru do projeto)"),
     _b("pcb.parity", "S2", (*_INTAKE, "sch.erc"), "paridade esquema/placa"),
-    _b("fab.rules", "S3", ("pcb.drc",), "DRC com o perfil JLCPCB aplicado numa cópia"),
+    _b("fab.rules", "S3", ("pcb.drc",), "DRC com o perfil da fábrica aplicado numa cópia"),
     _b("fab.gerbers", "S4", ("fab.rules",), "export de Gerber/drill e camadas presentes"),
 )
 

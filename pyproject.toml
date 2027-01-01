@@ -1,7 +1,7 @@
 [project]
 name = "mcp-kicad10"
 version = "0.3.0"
-description = "MCP server para KiCad 10 — IPC API (kipy) + kicad-cli, com regras de fabricação JLCPCB embutidas"
+description = "MCP server para KiCad 10 — IPC API (kipy) + kicad-cli, com regras de fabricação JLCPCB e Seeed Fusion embutidas"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -37,8 +37,8 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/mcp_kicad"]
 
-# As regras .kicad_dru viajam junto com o pacote — a tool jlcpcb_apply_rules
-# depende disso para achá-las via importlib.resources.
+# As regras .kicad_dru viajam junto com o pacote — as tools *_apply_rules
+# dependem disso para achá-las via importlib.resources.
 [tool.hatch.build.targets.wheel.force-include]
 "rules" = "mcp_kicad/_rules"
 

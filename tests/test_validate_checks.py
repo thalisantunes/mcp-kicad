@@ -204,3 +204,25 @@ def test_fab_rules_appends_profile_to_existing_project_rules(ctx, fake_cli, monk
     assert "(rule projeto)" in seen["dru"] and "(rule jlc)" in seen["dru"]
     assert seen["dru"].count("(version 1)") == 1
     assert ctx.pcb.with_suffix(".kicad_dru").read_text() == "(version 1)\n(rule projeto)\n"
+
+
+@pytest.mark.parametrize("project", ["", "# sem regras\n"], ids=["empty", "comment"])
+def test_fab_rules_puts_version_on_top_without_project_rules(
+    ctx, fake_cli, monkeypatch, project
+) -> None:
+    ctx.pcb.with_suffix(".kicad_dru").write_text(project)
+    seen = {}
+    original = ck.kicad_cli.run
+
+    def spy(args, **kw):
+        dru = Path(args[-1]).with_suffix(".kicad_dru")
+        if dru.exists():
+            seen["dru"] = dru.read_text()  # a última chamada é a do clone
+        return original(args, **kw)
+
+    monkeypatch.setattr(ck.kicad_cli, "run", spy)
+    monkeypatch.setattr(ck.jlcpcb, "rules_text", lambda p: "(version 1)\n(rule jlc)\n")
+    ck.pcb_drc(ctx)
+    ck.fab_rules(ctx)
+    assert seen["dru"].startswith("(version 1)"), seen["dru"]
+    assert seen["dru"].count("(version 1)") == 1
